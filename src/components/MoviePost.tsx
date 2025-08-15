@@ -71,7 +71,7 @@ export const MoviePost: React.FC<MoviePostProps> = ({
             {post.user.verified && (
               <Ionicons name="checkmark-circle" size={16} color="#1DA1F2" />
             )}
-            <Text style={styles.username}>@{post.user.username}</Text>
+            <Text style={styles.username}>{post.user.username}</Text>
             <Text style={styles.timestamp}>· {post.timestamp}</Text>
           </View>
         </View>

@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, Image, StyleSheet, FlatList, TouchableOpacity, Platform, StatusBar, RefreshControl } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Movie } from '../types';
+import { formatRuntime } from '../utils/runtimeUtils';
 
 interface TrendingMoviesScreenProps {
   navigation: any;

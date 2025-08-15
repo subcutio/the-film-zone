@@ -47,8 +47,24 @@ export const IMAGE_SIZES = {
 
 // Helper function to get full image URL
 export const getImageUrl = (path: string, size: string, type: 'poster' | 'backdrop' | 'profile' = 'poster') => {
-  if (!path) return null;
-  return `${IMAGE_BASE_URL}/${size}${path}`;
+  if (!path) {
+    console.log('TMDB API Debug - No path provided for image URL');
+    return null;
+  }
+  
+  // Ensure path starts with '/' if it doesn't already
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  const fullUrl = `${IMAGE_BASE_URL}/${size}${cleanPath}`;
+  
+  console.log('TMDB API Debug - Constructed image URL:', {
+    path,
+    cleanPath,
+    size,
+    type,
+    fullUrl,
+    imageBaseUrl: IMAGE_BASE_URL
+  });
+  return fullUrl;
 };
 
 // Helper function to format movie data
@@ -237,7 +253,7 @@ export const getMovieDetails = async (movieId: string) => {
     return {
       ...formatMovie(movie),
       director: director?.name || '',
-      runtime: movie.runtime ? `${Math.floor(movie.runtime / 60)}h ${movie.runtime % 60}m` : '',
+      runtime: movie.runtime || '',
       genre: genres,
       budget: movie.budget ? `$${(movie.budget / 1000000).toFixed(1)}M` : '',
       revenue: movie.revenue ? `$${(movie.revenue / 1000000).toFixed(1)}M` : '',
@@ -1017,6 +1033,198 @@ export const getMostWatchedMovies = async (page: number = 1) => {
     };
   } catch (error) {
     console.error('Error getting most watched movies:', error);
+    throw error;
+  }
+};
+
+// Curated category functions for discover tab
+export const getHiddenGems = async (page: number = 1) => {
+  try {
+    const response = await tmdbApi.get('/discover/movie', {
+      params: {
+        sort_by: 'vote_average.desc',
+        'vote_average.gte': 7.5,
+        'vote_count.gte': 100,
+        'vote_count.lte': 5000, // Not too popular
+        'with_runtime.gte': 80, // Feature length
+        'with_runtime.lte': 180,
+        include_adult: false,
+        include_video: false,
+        page,
+        language: 'en-US',
+      },
+    });
+
+    return {
+      movies: response.data.results.map(formatMovie),
+      totalPages: response.data.total_pages,
+      totalResults: response.data.total_results,
+    };
+  } catch (error) {
+    console.error('Error fetching hidden gems:', error);
+    throw error;
+  }
+};
+
+export const getClassicCinema = async (page: number = 1) => {
+  try {
+    const response = await tmdbApi.get('/discover/movie', {
+      params: {
+        sort_by: 'vote_average.desc',
+        'vote_average.gte': 7.0,
+        'vote_count.gte': 500,
+        'primary_release_date.gte': '1950-01-01',
+        'primary_release_date.lte': '1999-12-31',
+        include_adult: false,
+        include_video: false,
+        page,
+        language: 'en-US',
+      },
+    });
+
+    return {
+      movies: response.data.results.map(formatMovie),
+      totalPages: response.data.total_pages,
+      totalResults: response.data.total_results,
+    };
+  } catch (error) {
+    console.error('Error fetching classic cinema:', error);
+    throw error;
+  }
+};
+
+export const getInternationalFilms = async (page: number = 1) => {
+  try {
+    const response = await tmdbApi.get('/discover/movie', {
+      params: {
+        sort_by: 'vote_average.desc',
+        'vote_average.gte': 7.0,
+        'vote_count.gte': 200,
+        'with_original_language': 'ja|ko|fr|de|es|it|ru|zh|hi|ar', // Non-English
+        'with_runtime.gte': 80,
+        include_adult: false,
+        include_video: false,
+        page,
+        language: 'en-US',
+      },
+    });
+
+    return {
+      movies: response.data.results.map(formatMovie),
+      totalPages: response.data.total_pages,
+      totalResults: response.data.total_results,
+    };
+  } catch (error) {
+    console.error('Error fetching international films:', error);
+    throw error;
+  }
+};
+
+export const getIndieFavorites = async (page: number = 1) => {
+  try {
+    const response = await tmdbApi.get('/discover/movie', {
+      params: {
+        sort_by: 'vote_average.desc',
+        'vote_average.gte': 6.5,
+        'vote_count.gte': 50,
+        'with_companies': '420|7505|10163|10104|10105', // Independent studios
+        'with_runtime.gte': 70,
+        include_adult: false,
+        include_video: false,
+        page,
+        language: 'en-US',
+      },
+    });
+
+    return {
+      movies: response.data.results.map(formatMovie),
+      totalPages: response.data.total_pages,
+      totalResults: response.data.total_results,
+    };
+  } catch (error) {
+    console.error('Error fetching indie favorites:', error);
+    throw error;
+  }
+};
+
+export const getCultClassics = async (page: number = 1) => {
+  try {
+    const response = await tmdbApi.get('/discover/movie', {
+      params: {
+        sort_by: 'vote_average.desc',
+        'vote_average.gte': 6.0,
+        'vote_count.gte': 100,
+        'with_keywords': '9715|9717|9719|9720|9721', // Cult film keywords
+        'with_runtime.gte': 80,
+        include_adult: false,
+        include_video: false,
+        page,
+        language: 'en-US',
+      },
+    });
+
+    return {
+      movies: response.data.results.map(formatMovie),
+      totalPages: response.data.total_pages,
+      totalResults: response.data.total_results,
+    };
+  } catch (error) {
+    console.error('Error fetching cult classics:', error);
+    throw error;
+  }
+};
+
+export const getAwardWinners = async (page: number = 1) => {
+  try {
+    const response = await tmdbApi.get('/discover/movie', {
+      params: {
+        sort_by: 'vote_average.desc',
+        'vote_average.gte': 7.5,
+        'vote_count.gte': 1000,
+        'with_keywords': '207317|207318|207319|207320', // Award keywords
+        'with_runtime.gte': 80,
+        include_adult: false,
+        include_video: false,
+        page,
+        language: 'en-US',
+      },
+    });
+
+    return {
+      movies: response.data.results.map(formatMovie),
+      totalPages: response.data.total_pages,
+      totalResults: response.data.total_results,
+    };
+  } catch (error) {
+    console.error('Error fetching award winners:', error);
+    throw error;
+  }
+};
+
+export const getFeelGoodMovies = async (page: number = 1) => {
+  try {
+    const response = await tmdbApi.get('/discover/movie', {
+      params: {
+        sort_by: 'vote_average.desc',
+        'vote_average.gte': 6.5,
+        'vote_count.gte': 200,
+        'with_genres': '35|10751', // Comedy and Family
+        'with_runtime.gte': 80,
+        'with_runtime.lte': 140,
+        include_adult: false,
+        include_video: false,
+        page,
+        language: 'en-US',
+      },
+    });
+
+    return {
+      movies: response.data.results.map(formatMovie),
+      totalPages: response.data.total_pages,
+      totalResults: response.data.total_results,
+    };
+  } catch (error) {
+    console.error('Error fetching feel good movies:', error);
     throw error;
   }
 };

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -11,10 +11,13 @@ import {
   KeyboardAvoidingView,
   Platform,
   Image,
+  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { useLibrary } from '../context/LibraryContext';
+import { useUserProfile } from '../context/UserProfileContext';
+import { useProfile } from '../context/ProfileContext';
 
 const { width, height } = Dimensions.get('window');
 
@@ -39,147 +42,132 @@ interface ReviewsScreenProps {
       totalReviews: number;
       moviePoster?: string;
       movieYear?: string;
+      movieDirector?: string;
+      movieRuntime?: string;
+      movieGenre?: string;
     };
   };
 }
 
 const ReviewsScreen: React.FC<ReviewsScreenProps> = ({ route }) => {
-  const { movieId, movieTitle, totalReviews, moviePoster, movieYear } = route.params;
+  const { movieId, movieTitle, totalReviews, moviePoster, movieYear, movieDirector, movieRuntime, movieGenre } = route.params;
   const navigation = useNavigation();
-  const [sortBy, setSortBy] = useState<'recent' | 'helpful' | 'friends'>('recent');
+  const { userProfile } = useUserProfile();
+  const { profilePictureUri } = useProfile();
+
+  const [sortBy, setSortBy] = useState<'all'>('all');
   const [commentText, setCommentText] = useState('');
   const [isCommentExpanded, setIsCommentExpanded] = useState(false);
   const [commentRating, setCommentRating] = useState<'loved' | 'liked' | 'disliked' | null>(null);
-  const { addToLibrary, addReview } = useLibrary();
+  const { addToLibrary, addReview, removeReview, addComment, removeComment, reviews: firebaseReviews, comments: firebaseComments } = useLibrary();
 
-  // Change reviews to state
-  const [reviews, setReviews] = useState<Review[]>([
-    {
-      id: '1',
-      reviewer: 'John Doe',
-      username: '@johndoe',
-      rating: 'loved',
-      date: '2 days ago',
-      text: 'Absolutely stunning cinematography and compelling storytelling. The director\'s vision really shines through in every frame. The performances were outstanding, especially from the lead actor who brought such depth to their character. The pacing was perfect, keeping me engaged from start to finish. Highly recommend this film to anyone who appreciates thoughtful, well-crafted cinema.',
-      helpful: 24,
-      avatar: 'J',
-      fromFriends: false,
-    },
-    {
-      id: '2',
-      reviewer: 'Sarah Wilson',
-      username: '@sarahw',
-      rating: 'liked',
-      date: '1 week ago',
-      text: 'Great performances from the cast, especially the lead actor. The plot was engaging though a bit predictable in places. The cinematography was beautiful and the soundtrack complemented the story well. While it didn\'t completely blow me away, it was definitely worth watching and I\'d recommend it to fans of the genre.',
-      helpful: 18,
-      avatar: 'S',
-      fromFriends: true,
-    },
-    {
-      id: '3',
-      reviewer: 'Mike Chen',
-      username: '@mikechen',
-      rating: 'loved',
-      date: '2 weeks ago',
-      text: 'A masterpiece! The soundtrack perfectly complements the visual storytelling. This is what cinema is all about. Every element works together harmoniously - the acting, direction, cinematography, and music all contribute to creating an unforgettable experience. I was completely immersed from the opening scene to the final credits.',
-      helpful: 42,
-      avatar: 'M',
-      fromFriends: false,
-    },
-    {
-      id: '4',
-      reviewer: 'Emma Rodriguez',
-      username: '@emmarod',
-      rating: 'liked',
-      date: '3 weeks ago',
-      text: 'Really enjoyed this film. The character development was excellent and the story had some unexpected twists that kept me guessing. The production quality was top-notch and the attention to detail was impressive. While it might not be for everyone, I found it to be a rewarding viewing experience.',
-      helpful: 15,
-      avatar: 'E',
-      fromFriends: true,
-    },
-    {
-      id: '5',
-      reviewer: 'David Kim',
-      username: '@davidkim',
-      rating: 'disliked',
-      date: '1 month ago',
-      text: 'Solid film with good performances. The story was interesting but could have been developed a bit more. The pacing was a bit slow in the middle section, but it picked up towards the end. Overall, it\'s a decent watch but not something I\'d necessarily watch again.',
-      helpful: 8,
-      avatar: 'D',
-      fromFriends: false,
-    },
-    {
-      id: '6',
-      reviewer: 'Lisa Thompson',
-      username: '@lisat',
-      rating: 'loved',
-      date: '1 month ago',
-      text: 'Exceptional filmmaking! The director\'s vision is clear and the execution is flawless. The performances are nuanced and authentic, the cinematography is breathtaking, and the story is both entertaining and thought-provoking. This is the kind of film that stays with you long after the credits roll.',
-      helpful: 31,
-      avatar: 'L',
-      fromFriends: true,
-    },
-    {
-      id: '7',
-      reviewer: 'Alex Johnson',
-      username: '@alexj',
-      rating: 'loved',
-      date: '3 days ago',
-      text: 'Wow, this movie blew me away! The storytelling is masterful and the character arcs are perfectly developed. I love how the director handled the pacing - it never felt rushed or slow. The cinematography is absolutely gorgeous and the score enhances every emotional moment. This is definitely going on my list of favorites!',
-      helpful: 28,
-      avatar: 'A',
-      fromFriends: true,
-    },
-    {
-      id: '8',
-      reviewer: 'Maria Garcia',
-      username: '@mariag',
-      rating: 'liked',
-      date: '5 days ago',
-      text: 'Really solid film with great performances all around. The story kept me engaged throughout and I appreciated the attention to detail in the production design. While it might not be groundbreaking, it\'s definitely well-crafted and entertaining. I\'d recommend it to anyone looking for a quality movie night.',
-      helpful: 12,
-      avatar: 'M',
-      fromFriends: true,
-    },
-  ]);
+  // Use Firebase reviews and comments instead of mock data
+  const [reviews, setReviews] = useState<Review[]>([]);
+
+  // Load Firebase reviews and comments for this movie
+  useEffect(() => {
+    const movieReviews = firebaseReviews
+      ?.filter(review => review.movieId === movieId)
+      .map(review => ({
+        id: review.id,
+        reviewer: userProfile?.displayName || userProfile?.username || 'User',
+        username: userProfile?.username || 'user',
+        rating: review.rating,
+        date: new Date(review.dateAdded).toLocaleDateString(),
+        text: review.reviewText,
+        helpful: 0,
+        avatar: profilePictureUri || '',
+        fromFriends: false,
+      })) || [];
+
+    const movieComments = firebaseComments
+      ?.filter(comment => comment.movieId === movieId)
+      .map(comment => ({
+        id: comment.id,
+        reviewer: comment.displayName || comment.username || 'User',
+        username: comment.username || 'user',
+        rating: comment.rating || null,
+        date: new Date(comment.dateAdded).toLocaleDateString(),
+        text: comment.commentText,
+        helpful: 0,
+        avatar: comment.userAvatar || '',
+        fromFriends: false,
+      })) || [];
+
+    // Combine reviews and comments, with reviews first
+    setReviews([...movieReviews, ...movieComments]);
+  }, [firebaseReviews, firebaseComments, movieId, userProfile, profilePictureUri]);
 
   const handleBackPress = () => {
     navigation.goBack();
   };
 
-  const handleSortChange = (newSort: 'recent' | 'helpful' | 'friends') => {
-    setSortBy(newSort);
-    // In real app, this would trigger a re-fetch of reviews with new sorting
-  };
 
-  const handleSubmitComment = () => {
+
+  const handleSubmitComment = async () => {
     if (commentText.trim()) {
-      // Add new comment to reviews list
+      const commentId = `${movieId}-comment-${Date.now()}`;
+      
+      // Add to local state immediately for instant feedback
       const newReview = {
-        id: Date.now().toString(),
-        reviewer: 'You',
-        username: '@you',
-        rating: commentRating, // Use the selected rating
+        id: commentId,
+        reviewer: userProfile?.displayName || userProfile?.username || 'User',
+        username: userProfile?.username || 'user',
+        rating: commentRating,
         date: 'Just now',
         text: commentText,
         helpful: 0,
-        avatar: 'Y',
+        avatar: profilePictureUri || '',
         fromFriends: false,
       };
       setReviews([newReview, ...reviews]);
-      // If user also selected a rating, mark as watched and add review to library
+      
+      // Clear the form immediately
+      setCommentText('');
+      setCommentRating(null);
+      setIsCommentExpanded(false);
+      
+      // Save to Firebase in the background (non-blocking)
+      addComment({
+        id: commentId,
+        movieId: movieId,
+        movieTitle: movieTitle,
+        moviePoster: moviePoster || '',
+        commentText: commentText,
+        rating: commentRating || null,
+        dateAdded: new Date().toISOString(),
+        userId: userProfile?.uid || '',
+        username: userProfile?.username || 'user',
+        displayName: userProfile?.displayName || userProfile?.username || 'User',
+        userAvatar: profilePictureUri || '',
+        movieYear: movieYear || '',
+        movieDirector: movieDirector || '',
+        movieRuntime: movieRuntime || '',
+        movieGenre: movieGenre || '',
+      }).catch(error => {
+        console.error('Error saving comment to Firebase:', error);
+        // Optionally show an error message to the user
+      });
+      
+      // If user also selected a rating, mark as watched and add to library (also non-blocking)
       if (commentRating) {
         addToLibrary({
           id: movieId,
           title: movieTitle,
           year: parseInt(movieYear || '0') || 0,
-          director: '',
+          director: movieDirector || '',
           poster: moviePoster || '',
+          genre: Array.isArray(movieGenre) ? movieGenre.join(', ') : movieGenre || '',
+          runtime: movieRuntime || '',
           dateAdded: new Date().toISOString(),
           isWatched: true,
+          watchStatus: 'watched',
           rating: commentRating,
+        }).catch(error => {
+          console.error('Error adding movie to library:', error);
         });
+
+        // Also add to reviews collection for the Reviews tab
         addReview({
           id: `${movieId}-review-${Date.now()}`,
           movieId: movieId,
@@ -188,12 +176,18 @@ const ReviewsScreen: React.FC<ReviewsScreenProps> = ({ route }) => {
           reviewText: commentText,
           rating: commentRating,
           dateAdded: new Date().toISOString(),
+          userId: userProfile?.uid || '',
+          username: userProfile?.username || 'user',
+          displayName: userProfile?.displayName || userProfile?.username || 'User',
+          userAvatar: profilePictureUri || '',
           movieYear: movieYear || '',
+          movieDirector: movieDirector || '',
+          movieRuntime: movieRuntime || '',
+          movieGenre: Array.isArray(movieGenre) ? movieGenre : movieGenre || '',
+        }).catch(error => {
+          console.error('Error adding review to Firebase:', error);
         });
       }
-      setCommentText('');
-      setCommentRating(null);
-      setIsCommentExpanded(false);
     }
   };
 
@@ -242,24 +236,39 @@ const ReviewsScreen: React.FC<ReviewsScreenProps> = ({ route }) => {
     ));
   };
 
+  const handleDeleteReview = async (reviewId: string) => {
+    Alert.alert(
+      'Delete Comment',
+      'Are you sure you want to delete this comment? This action cannot be undone.',
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel',
+        },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            // Remove from local state
+            setReviews(reviews.filter(review => review.id !== reviewId));
+            
+            // Check if it's a comment (starts with movieId-comment-) or a review
+            if (reviewId.includes('-comment-')) {
+              await removeComment(reviewId);
+            } else {
+              // It's a review with rating
+              await removeReview(reviewId);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   // Filter and sort reviews based on selected option
   const getFilteredReviews = () => {
-    let filteredReviews = [...reviews];
-    
-    switch (sortBy) {
-      case 'friends':
-        filteredReviews = reviews.filter(review => review.fromFriends);
-        break;
-      case 'helpful':
-        filteredReviews.sort((a, b) => b.helpful - a.helpful);
-        break;
-      case 'recent':
-      default:
-        // Keep original order for recent
-        break;
-    }
-    
-    return filteredReviews;
+    // Display all comments in recent order (most recent first)
+    return [...reviews];
   };
 
   return (
@@ -283,30 +292,12 @@ const ReviewsScreen: React.FC<ReviewsScreenProps> = ({ route }) => {
 
       {/* Sort Options */}
       <View style={styles.sortContainer}>
-        <Text style={styles.sortLabel}>Sort by:</Text>
         <View style={styles.sortButtons}>
           <TouchableOpacity
-            style={[styles.sortButton, sortBy === 'recent' && styles.sortButtonActive]}
-            onPress={() => handleSortChange('recent')}
+            style={[styles.sortButton, styles.sortButtonActive]}
           >
-            <Text style={[styles.sortButtonText, sortBy === 'recent' && styles.sortButtonTextActive]}>
-              Recent
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.sortButton, sortBy === 'helpful' && styles.sortButtonActive]}
-            onPress={() => handleSortChange('helpful')}
-          >
-            <Text style={[styles.sortButtonText, sortBy === 'helpful' && styles.sortButtonTextActive]}>
-              Top
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.sortButton, sortBy === 'friends' && styles.sortButtonActive]}
-            onPress={() => handleSortChange('friends')}
-          >
-            <Text style={[styles.sortButtonText, sortBy === 'friends' && styles.sortButtonTextActive]}>
-              From Friends
+            <Text style={[styles.sortButtonText, styles.sortButtonTextActive]}>
+              All{reviews.length > 0 ? ` (${reviews.length})` : ''}
             </Text>
           </TouchableOpacity>
         </View>
@@ -395,34 +386,53 @@ const ReviewsScreen: React.FC<ReviewsScreenProps> = ({ route }) => {
           {getFilteredReviews().map((review) => (
             <View key={review.id} style={styles.reviewCard}>
               <View style={styles.reviewHeader}>
-                <View style={styles.reviewerInfo}>
-                  <View style={styles.reviewerAvatar}>
-                    <Text style={styles.reviewerInitial}>{review.avatar}</Text>
+                                  <View style={styles.reviewerInfo}>
+                    <View style={styles.reviewerAvatar}>
+                      {review.avatar ? (
+                        <Image source={{ uri: review.avatar }} style={styles.reviewerAvatarImage} />
+                      ) : (
+                        <View style={styles.reviewerAvatarPlaceholder} />
+                      )}
+                    </View>
+                    <View style={styles.nameAndRatingContainer}>
+                      <View>
+                        <Text style={styles.reviewerName}>{review.reviewer}</Text>
+                        <View style={styles.usernameDateRow}>
+                          <Text style={styles.reviewerUsername}>@{review.username.replace(/^@/, '')}</Text>
+                          <Text style={styles.dateSeparator}> • </Text>
+                          <Text style={styles.reviewDate}>{review.date}</Text>
+                        </View>
+                      </View>
+                      <View style={styles.reviewActions}>
+                        {review.rating && (
+                          <View style={styles.ratingIconContainer}>
+                            <Ionicons 
+                              name={review.rating === 'loved' ? 'heart' : review.rating === 'liked' ? 'thumbs-up' : 'thumbs-down'} 
+                              size={14} 
+                              color="#fff" 
+                            />
+                          </View>
+                        )}
+                        
+                        {/* Three dots menu for user's own reviews */}
+                        {review.username === userProfile?.username && (
+                          <TouchableOpacity 
+                            style={styles.reviewMenuButton}
+                            onPress={() => handleDeleteReview(review.id)}
+                          >
+                            <Ionicons name="ellipsis-horizontal" size={16} color="#666" />
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    </View>
                   </View>
-                  <View>
-                    <View style={styles.nameRow}>
-                    <Text style={styles.reviewerName}>{review.reviewer}</Text>
-                    <Text style={styles.reviewerUsername}>{review.username}</Text>
-                </View>
-                  </View>
-                </View>
-                <Text style={styles.reviewDate}>{review.date}</Text>
               </View>
               
               <Text style={styles.reviewText}>{review.text}</Text>
               
-              {/* Show rating option for comments without ratings */}
+
               
-              <View style={styles.reviewActions}>
-                <TouchableOpacity style={styles.helpfulButton}>
-                  <Ionicons name="flash" size={16} color="#888" />
-                  <Text style={styles.helpfulText}>{review.helpful}</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.replyButton}>
-                  <Ionicons name="chatbubble-outline" size={16} color="#888" />
-                  <Text style={styles.replyText}>Reply</Text>
-                </TouchableOpacity>
-              </View>
+
             </View>
           ))}
         </View>
@@ -542,6 +552,35 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginRight: 12,
   },
+  reviewerAvatarImage: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+  },
+  reviewerAvatarPlaceholder: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#444',
+  },
+            nameAndRatingContainer: {
+            flex: 1,
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'flex-start',
+          },
+  ratingIconContainer: {
+    backgroundColor: '#000000',
+    borderRadius: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 8,
+    borderWidth: 0.3,
+    borderColor: 'rgba(255, 255, 255, 0.3)',
+  },
+  reviewMenuButton: {
+    padding: 4,
+    marginLeft: 4,
+  },
   reviewerInitial: {
     color: '#fff',
     fontSize: 14,
@@ -558,6 +597,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  usernameDateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  dateSeparator: {
+    color: '#888',
+    fontSize: 12,
+    fontFamily: 'monospace',
   },
   reviewerUsername: {
     color: '#888',
@@ -599,7 +648,8 @@ const styles = StyleSheet.create({
   },
   reviewActions: {
     flexDirection: 'row',
-    gap: 16,
+    alignItems: 'center',
+    gap: 8,
   },
   helpfulButton: {
     flexDirection: 'row',

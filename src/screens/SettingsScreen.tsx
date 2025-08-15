@@ -1,181 +1,345 @@
 import React, { useState } from 'react';
-import { View, Text, Switch, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  ScrollView,
+  Switch,
+  StatusBar,
+  Alert,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
+import { useUserProfile } from '../context/UserProfileContext';
+import { useProfile } from '../context/ProfileContext';
+import { useAuth } from '../context/AuthContext';
 
-const SettingsScreen: React.FC = () => {
+interface SettingsScreenProps {
+  onBack?: () => void;
+  onOpenEditProfile?: () => void;
+}
+
+export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onOpenEditProfile }) => {
   const navigation = useNavigation();
+  const { userProfile } = useUserProfile();
+  const { profilePictureUri } = useProfile();
+  const { signOut } = useAuth();
+  
+  // Settings state
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
-  const [darkMode, setDarkMode] = useState(false);
+  const [darkModeEnabled, setDarkModeEnabled] = useState(true);
+  const [autoPlayEnabled, setAutoPlayEnabled] = useState(false);
+  const [dataSaverEnabled, setDataSaverEnabled] = useState(false);
+
+  const handleLogout = () => {
+    Alert.alert(
+      'Logout',
+      'Are you sure you want to logout?',
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel',
+        },
+        {
+          text: 'Logout',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await signOut();
+              console.log('User logged out successfully');
+            } catch (error) {
+              console.error('Error logging out:', error);
+              Alert.alert('Error', 'Failed to logout. Please try again.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleDeleteAccount = () => {
+    // Navigate to the UserDeletionScreen
+    navigation.navigate('UserDeletion' as never);
+  };
+
+  const renderSettingItem = (
+    icon: string,
+    title: string,
+    subtitle?: string,
+    onPress?: () => void,
+    showSwitch?: boolean,
+    switchValue?: boolean,
+    onSwitchChange?: (value: boolean) => void,
+    showArrow: boolean = true
+  ) => (
+    <TouchableOpacity
+      style={styles.settingItem}
+      onPress={onPress}
+      disabled={!onPress}
+    >
+      <View style={styles.settingItemLeft}>
+        <View style={styles.settingIconContainer}>
+          <Ionicons name={icon as any} size={20} color="#fff" />
+        </View>
+        <View style={styles.settingTextContainer}>
+          <Text style={styles.settingTitle}>{title}</Text>
+          {subtitle && <Text style={styles.settingSubtitle}>{subtitle}</Text>}
+        </View>
+      </View>
+      <View style={styles.settingItemRight}>
+        {showSwitch && (
+          <Switch
+            value={switchValue}
+            onValueChange={onSwitchChange}
+            trackColor={{ false: '#333', true: '#4ECDC4' }}
+            thumbColor={switchValue ? '#fff' : '#666'}
+          />
+        )}
+        {showArrow && !showSwitch && (
+          <Ionicons name="chevron-forward" size={20} color="#666" />
+        )}
+      </View>
+    </TouchableOpacity>
+  );
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#000' }}>
-      {/* Minimal Centered Header */}
-      <View style={styles.miniHeader}>
-        <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
-          <Ionicons name="chevron-back" size={24} color="#fff" />
+    <View style={styles.container}>
+      <StatusBar barStyle="light-content" backgroundColor="#000" />
+      
+      {/* Header */}
+      <View style={styles.header}>
+        <TouchableOpacity style={styles.backButton} onPress={onBack}>
+          <Ionicons name="arrow-back" size={24} color="#fff" />
         </TouchableOpacity>
-        <Text style={styles.miniHeaderTitle}>Settings</Text>
-        <View style={styles.headerSpacer} />
+        <Text style={styles.headerTitle}>Settings</Text>
+        <View style={{ width: 40 }} />
       </View>
-      <ScrollView style={styles.container} contentContainerStyle={styles.contentContainer}>
+
+      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+        {/* Profile Section */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>PROFILE</Text>
+          {renderSettingItem(
+            'person-outline',
+            'Edit Profile',
+            'Change your profile information',
+            onOpenEditProfile
+          )}
+          {renderSettingItem(
+            'lock-closed-outline',
+            'Privacy',
+            'Manage your privacy settings',
+            () => console.log('Privacy pressed')
+          )}
+          {renderSettingItem(
+            'shield-checkmark-outline',
+            'Security',
+            'Password and security settings',
+            () => console.log('Security pressed')
+          )}
+        </View>
+
+        {/* App Settings Section */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>APP SETTINGS</Text>
+          {renderSettingItem(
+            'notifications-outline',
+            'Notifications',
+            'Manage notification preferences',
+            undefined,
+            true,
+            notificationsEnabled,
+            setNotificationsEnabled,
+            false
+          )}
+          {renderSettingItem(
+            'moon-outline',
+            'Dark Mode',
+            'Use dark theme',
+            undefined,
+            true,
+            darkModeEnabled,
+            setDarkModeEnabled,
+            false
+          )}
+          {renderSettingItem(
+            'play-outline',
+            'Auto-play Videos',
+            'Automatically play videos in feed',
+            undefined,
+            true,
+            autoPlayEnabled,
+            setAutoPlayEnabled,
+            false
+          )}
+          {renderSettingItem(
+            'cellular-outline',
+            'Data Saver',
+            'Reduce data usage',
+            undefined,
+            true,
+            dataSaverEnabled,
+            setDataSaverEnabled,
+            false
+          )}
+        </View>
+
+        {/* Support Section */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>SUPPORT</Text>
+          {renderSettingItem(
+            'help-circle-outline',
+            'Help Center',
+            'Get help and support',
+            () => console.log('Help Center pressed')
+          )}
+          {renderSettingItem(
+            'document-text-outline',
+            'Terms of Service',
+            'Read our terms of service',
+            () => console.log('Terms of Service pressed')
+          )}
+          {renderSettingItem(
+            'shield-outline',
+            'Privacy Policy',
+            'Read our privacy policy',
+            () => console.log('Privacy Policy pressed')
+          )}
+          {renderSettingItem(
+            'mail-outline',
+            'Contact Us',
+            'Get in touch with our team',
+            () => console.log('Contact Us pressed')
+          )}
+        </View>
+
         {/* Account Section */}
-        <Text style={styles.sectionTitle}>Account</Text>
-        <TouchableOpacity style={styles.row}>
-          <Ionicons name="person-outline" size={22} color="#888" style={styles.rowIcon} />
-          <Text style={styles.rowText}>Edit Profile</Text>
-          <Ionicons name="chevron-forward" size={18} color="#888" style={styles.chevron} />
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.row}>
-          <Ionicons name="lock-closed-outline" size={22} color="#888" style={styles.rowIcon} />
-          <Text style={styles.rowText}>Change Password</Text>
-          <Ionicons name="chevron-forward" size={18} color="#888" style={styles.chevron} />
-        </TouchableOpacity>
-
-        {/* Notifications Section */}
-        <Text style={styles.sectionTitle}>Notifications</Text>
-        <View style={styles.row}>
-          <Ionicons name="notifications-outline" size={22} color="#888" style={styles.rowIcon} />
-          <Text style={styles.rowText}>Enable Notifications</Text>
-          <Switch
-            value={notificationsEnabled}
-            onValueChange={setNotificationsEnabled}
-            thumbColor={notificationsEnabled ? '#4ECDC4' : '#888'}
-            trackColor={{ true: '#4ECDC4', false: '#ccc' }}
-          />
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>ACCOUNT</Text>
+          {renderSettingItem(
+            'log-out-outline',
+            'Logout',
+            'Sign out of your account',
+            handleLogout,
+            false,
+            undefined,
+            undefined,
+            false
+          )}
+          {renderSettingItem(
+            'trash-outline',
+            'Delete Account',
+            'Permanently delete your account',
+            handleDeleteAccount,
+            false,
+            undefined,
+            undefined,
+            false
+          )}
         </View>
 
-        {/* Appearance Section */}
-        <Text style={styles.sectionTitle}>Appearance</Text>
-        <View style={styles.row}>
-          <Ionicons name="moon-outline" size={22} color="#888" style={styles.rowIcon} />
-          <Text style={styles.rowText}>Dark Mode</Text>
-          <Switch
-            value={darkMode}
-            onValueChange={setDarkMode}
-            thumbColor={darkMode ? '#4ECDC4' : '#888'}
-            trackColor={{ true: '#4ECDC4', false: '#ccc' }}
-          />
+        {/* App Info */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>ABOUT</Text>
+          {renderSettingItem(
+            'information-circle-outline',
+            'App Version',
+            'The Film Zone v1.0.0',
+            undefined,
+            false,
+            undefined,
+            undefined,
+            false
+          )}
         </View>
-
-        {/* About Section */}
-        <Text style={styles.sectionTitle}>About</Text>
-        <TouchableOpacity style={styles.row}>
-          <Ionicons name="information-circle-outline" size={22} color="#888" style={styles.rowIcon} />
-          <Text style={styles.rowText}>App Version</Text>
-          <Text style={styles.rowValue}>1.0.0</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.row}>
-          <Ionicons name="help-circle-outline" size={22} color="#888" style={styles.rowIcon} />
-          <Text style={styles.rowText}>Help & Support</Text>
-          <Ionicons name="chevron-forward" size={18} color="#888" style={styles.chevron} />
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.row}>
-          <Ionicons name="document-text-outline" size={22} color="#888" style={styles.rowIcon} />
-          <Text style={styles.rowText}>Terms of Service</Text>
-          <Ionicons name="chevron-forward" size={18} color="#888" style={styles.chevron} />
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.row}>
-          <Ionicons name="shield-checkmark-outline" size={22} color="#888" style={styles.rowIcon} />
-          <Text style={styles.rowText}>Privacy Policy</Text>
-          <Ionicons name="chevron-forward" size={18} color="#888" style={styles.chevron} />
-        </TouchableOpacity>
       </ScrollView>
-      {/* Log Out Button */}
-      <TouchableOpacity style={styles.logoutButton} onPress={() => alert('Logged out!')}>
-        <Text style={styles.logoutButtonText}>Log Out</Text>
-      </TouchableOpacity>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  miniHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#000',
-    paddingTop: 60,
-    paddingBottom: 16,
-    paddingHorizontal: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#333',
-  },
-  backButton: {
-    padding: 8,
-  },
-  miniHeaderTitle: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: 'bold',
-    flex: 1,
-    textAlign: 'center',
-    fontFamily: 'monospace',
-  },
-  headerSpacer: {
-    width: 32,
-  },
   container: {
     flex: 1,
     backgroundColor: '#000',
   },
-  contentContainer: {
-    padding: 24,
-    paddingBottom: 40,
-    backgroundColor: '#000',
-  },
-  sectionTitle: {
-    color: '#4ECDC4',
-    fontSize: 16,
-    fontWeight: '700',
-    marginTop: 24,
-    marginBottom: 12,
-    letterSpacing: 1,
-    fontFamily: 'monospace',
-  },
-  row: {
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#181818',
-    borderRadius: 8,
-    paddingVertical: 16,
+    justifyContent: 'space-between',
     paddingHorizontal: 16,
-    marginBottom: 10,
+    paddingTop: 60,
+    paddingBottom: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#222',
   },
-  rowIcon: {
+  backButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  headerTitle: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: '600',
+    fontFamily: 'monospace',
+  },
+  scrollView: {
+    flex: 1,
+  },
+  section: {
+    paddingHorizontal: 16,
+    paddingVertical: 20,
+  },
+  sectionTitle: {
+    color: '#666',
+    fontSize: 12,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+    fontFamily: 'monospace',
+    marginBottom: 16,
+  },
+  settingItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#222',
+  },
+  settingItemLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+  settingIconContainer: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    justifyContent: 'center',
+    alignItems: 'center',
     marginRight: 16,
   },
-  rowText: {
-    color: '#fff',
-    fontSize: 15,
+  settingTextContainer: {
     flex: 1,
-    fontFamily: 'monospace',
   },
-  rowValue: {
-    color: '#888',
-    fontSize: 15,
-    marginLeft: 8,
-    fontFamily: 'monospace',
-  },
-  chevron: {
-    marginLeft: 8,
-  },
-  logoutButton: {
-    marginTop: 24,
-    marginBottom: 32,
-    alignSelf: 'center',
-    backgroundColor: 'transparent',
-    paddingVertical: 12,
-    paddingHorizontal: 32,
-    borderRadius: 8,
-  },
-  logoutButtonText: {
-    color: '#FF6B6B',
+  settingTitle: {
+    color: '#fff',
     fontSize: 16,
-    fontWeight: 'bold',
+    fontWeight: '500',
     fontFamily: 'monospace',
-    letterSpacing: 1,
   },
-});
-
-export default SettingsScreen; 
+  settingSubtitle: {
+    color: '#666',
+    fontSize: 14,
+    fontFamily: 'monospace',
+    marginTop: 2,
+  },
+  settingItemRight: {
+    alignItems: 'center',
+  },
+}); 

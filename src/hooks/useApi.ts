@@ -191,3 +191,67 @@ export const usePopularKeywords = () => {
     []
   );
 }; 
+
+// Curated category hooks for discover tab
+export const useHiddenGems = (page: number = 1) => {
+  const { getHiddenGems } = require('../services/tmdbApi');
+  
+  return useApi(
+    () => getHiddenGems(page),
+    [page]
+  );
+};
+
+export const useClassicCinema = (page: number = 1) => {
+  const { getClassicCinema } = require('../services/tmdbApi');
+  
+  return useApi(
+    () => getClassicCinema(page),
+    [page]
+  );
+};
+
+export const useInternationalFilms = (page: number = 1) => {
+  const { getInternationalFilms } = require('../services/tmdbApi');
+  
+  return useApi(
+    () => getInternationalFilms(page),
+    [page]
+  );
+};
+
+export const useIndieFavorites = (page: number = 1) => {
+  const { getIndieFavorites } = require('../services/tmdbApi');
+  
+  return useApi(
+    () => getIndieFavorites(page),
+    [page]
+  );
+};
+
+export const useCultClassics = (page: number = 1) => {
+  const { getCultClassics } = require('../services/tmdbApi');
+  
+  return useApi(
+    () => getCultClassics(page),
+    [page]
+  );
+};
+
+export const useAwardWinners = (page: number = 1) => {
+  const { getAwardWinners } = require('../services/tmdbApi');
+  
+  return useApi(
+    () => getAwardWinners(page),
+    [page]
+  );
+};
+
+export const useFeelGoodMovies = (page: number = 1) => {
+  const { getFeelGoodMovies } = require('../services/tmdbApi');
+  
+  return useApi(
+    () => getFeelGoodMovies(page),
+    [page]
+  );
+}; 

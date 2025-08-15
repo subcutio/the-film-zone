@@ -3,6 +3,7 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useLibrary } from '../context/LibraryContext';
+import { runtimeToMinutes } from '../utils/runtimeUtils';
 
 interface WatchStatsScreenProps {
   navigation?: {
@@ -71,19 +72,6 @@ const WatchStatsScreen: React.FC<WatchStatsScreenProps> = ({ navigation }) => {
   } // 'all' just uses all watchedMovies
 
   // Stats for filteredMovies
-  const uniqueDays = new Set(filteredMovies
-    .filter(hasRealWatchDate)
-    .map(m => new Date(m.watchedDates?.[0]).toDateString())
-  ).size;
-  const avgDaysAgo = filteredMovies.length > 0 ? 
-    Math.round(filteredMovies.reduce((total, movie) => {
-      const dateStr = hasRealWatchDate(movie) ? movie.watchedDates?.[0] : movie.dateAdded;
-      const watchDate = new Date(dateStr as any);
-      const now = new Date();
-      const diffTime = Math.abs(now.getTime() - watchDate.getTime());
-      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-      return total + diffDays;
-    }, 0) / filteredMovies.length) : 0;
   
   const thisWeek = filteredMovies.length > 0 ? 
     filteredMovies.filter(movie => {
@@ -117,8 +105,14 @@ const WatchStatsScreen: React.FC<WatchStatsScreenProps> = ({ navigation }) => {
   const monthlyStats: { [key: string]: number } = {};
   moviesWithRealDates.forEach(movie => {
     const date = new Date(movie.watchedDates?.[0]);
-    const monthYear = date.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
-    monthlyStats[monthYear] = (monthlyStats[monthYear] || 0) + 1;
+    // Check if date is valid
+    if (!isNaN(date.getTime()) && date.toString() !== 'Invalid Date') {
+      const monthYear = date.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+      monthlyStats[monthYear] = (monthlyStats[monthYear] || 0) + 1;
+    } else {
+      // Handle invalid dates by grouping them as "No Date"
+      monthlyStats['No Date'] = (monthlyStats['No Date'] || 0) + 1;
+    }
   });
   
   const sortedMonths = Object.entries(monthlyStats)
@@ -128,8 +122,14 @@ const WatchStatsScreen: React.FC<WatchStatsScreenProps> = ({ navigation }) => {
   const dailyStats: { [key: string]: number } = {};
   moviesWithRealDates.forEach(movie => {
     const date = new Date(movie.watchedDates?.[0]);
-    const dayOfWeek = date.toLocaleDateString('en-US', { weekday: 'long' });
-    dailyStats[dayOfWeek] = (dailyStats[dayOfWeek] || 0) + 1;
+    // Check if date is valid
+    if (!isNaN(date.getTime()) && date.toString() !== 'Invalid Date') {
+      const dayOfWeek = date.toLocaleDateString('en-US', { weekday: 'long' });
+      dailyStats[dayOfWeek] = (dailyStats[dayOfWeek] || 0) + 1;
+    } else {
+      // Handle invalid dates by grouping them as "No Date"
+      dailyStats['No Date'] = (dailyStats['No Date'] || 0) + 1;
+    }
   });
   
   const sortedDays = Object.entries(dailyStats)
@@ -139,25 +139,49 @@ const WatchStatsScreen: React.FC<WatchStatsScreenProps> = ({ navigation }) => {
   const timeStats: { [key: string]: number } = {};
   moviesWithRealDates.forEach(movie => {
     const date = new Date(movie.watchedDates?.[0]);
-    const hour = date.getHours();
-    
-    // Categorize time periods
-    let timePeriod = '';
-    if (hour >= 6 && hour < 12) {
-      timePeriod = 'Morning (6AM-12PM)';
-    } else if (hour >= 12 && hour < 17) {
-      timePeriod = 'Afternoon (12PM-5PM)';
-    } else if (hour >= 17 && hour < 21) {
-      timePeriod = 'Evening (5PM-9PM)';
-    } else if (hour >= 21 || hour < 6) {
-      timePeriod = 'Night (9PM-6AM)';
+    // Check if date is valid
+    if (!isNaN(date.getTime()) && date.toString() !== 'Invalid Date') {
+      const hour = date.getHours();
+      
+      // Categorize time periods
+      let timePeriod = '';
+      if (hour >= 6 && hour < 12) {
+        timePeriod = 'Morning (6AM-12PM)';
+      } else if (hour >= 12 && hour < 17) {
+        timePeriod = 'Afternoon (12PM-5PM)';
+      } else if (hour >= 17 && hour < 21) {
+        timePeriod = 'Evening (5PM-9PM)';
+      } else if (hour >= 21 || hour < 6) {
+        timePeriod = 'Night (9PM-6AM)';
+      }
+      
+      timeStats[timePeriod] = (timeStats[timePeriod] || 0) + 1;
+    } else {
+      // Handle invalid dates by grouping them as "No Date"
+      timeStats['No Date'] = (timeStats['No Date'] || 0) + 1;
     }
-    
-    timeStats[timePeriod] = (timeStats[timePeriod] || 0) + 1;
   });
   
   const sortedTimes = Object.entries(timeStats)
     .sort(([,a], [,b]) => b - a);
+
+  // Calculate total hours watched (all watches)
+  const totalMinutesWatched = watchedMovies.reduce((total, movie) => {
+    if (!movie.runtime) return total;
+    const minutes = runtimeToMinutes(movie.runtime);
+    // Count as 1 for movies with "No Date" or no watchedDates, otherwise count the number of watch dates
+    let watchCount = 1;
+    if (Array.isArray(movie.watchedDates) && movie.watchedDates.length > 0) {
+      // If the movie has "No Date", count as 1, otherwise count the number of actual dates
+      if (movie.watchedDates[0] === 'No Date') {
+        watchCount = 1;
+      } else {
+        watchCount = movie.watchedDates.length;
+      }
+    }
+    return total + (minutes * watchCount);
+  }, 0);
+  const totalHours = totalMinutesWatched / 60;
 
   return (
     <View style={styles.container}>
@@ -197,13 +221,8 @@ const WatchStatsScreen: React.FC<WatchStatsScreenProps> = ({ navigation }) => {
               </View>
               <View style={styles.statDivider} />
               <View style={styles.statItem}>
-                <Text style={styles.statNumber}>{uniqueDays}</Text>
-                <Text style={styles.statLabel}>Days</Text>
-              </View>
-              <View style={styles.statDivider} />
-              <View style={styles.statItem}>
-                <Text style={styles.statNumber}>{avgDaysAgo}</Text>
-                <Text style={styles.statLabel}>Avg Days Ago</Text>
+                <Text style={styles.statNumber}>{totalHours.toFixed(1)}</Text>
+                <Text style={styles.statLabel}>Hours Watched</Text>
               </View>
             </View>
           </View>
@@ -275,7 +294,7 @@ const WatchStatsScreen: React.FC<WatchStatsScreenProps> = ({ navigation }) => {
 
         {/* Recent Watches */}
         <View style={styles.analyticsSection}>
-          <Text style={styles.sectionTitle}>Recent Watches</Text>
+                      <Text style={styles.sectionTitle}>Recently Logged</Text>
           <View style={styles.topList}>
             {filteredMovies
               .sort((a, b) => new Date(b.dateAdded).getTime() - new Date(a.dateAdded).getTime())
@@ -307,38 +326,41 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingTop: 60,
     paddingBottom: 16,
     backgroundColor: '#000',
     borderBottomWidth: 1,
-    borderBottomColor: '#333',
+    borderBottomColor: '#222',
   },
   backButton: {
-    padding: 8,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   headerTitle: {
     color: '#fff',
     fontSize: 18,
-    fontWeight: 'bold',
+    fontWeight: '600',
+    flex: 1,
+    fontFamily: 'monospace',
+    marginLeft: 16,
   },
   headerSpacer: {
     width: 40,
   },
   content: {
     flex: 1,
-    padding: 16,
-    paddingBottom: 100, // Add space for bottom navigation
   },
-  // Header Section Styles
   headerSection: {
     backgroundColor: '#111',
-    borderRadius: 8,
-    padding: 20,
-    marginBottom: 16,
-    borderWidth: 0.5,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
+    paddingHorizontal: 16,
+    paddingVertical: 24,
+    borderBottomWidth: 1,
+    borderBottomColor: '#222',
   },
   headerContent: {
     alignItems: 'center',
@@ -355,21 +377,27 @@ const styles = StyleSheet.create({
   headerMainText: {
     color: '#fff',
     fontSize: 24,
-    fontWeight: 'bold',
-    textAlign: 'center',
+    fontWeight: '600',
+    fontFamily: 'monospace',
     marginBottom: 8,
   },
   headerSubText: {
-    color: '#ccc',
-    fontSize: 14,
+    color: '#888',
+    fontSize: 16,
+    fontFamily: 'monospace',
     textAlign: 'center',
-    lineHeight: 20,
-    marginBottom: 20,
+    marginBottom: 24,
+    lineHeight: 22,
   },
   statsContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: '#1A1A1A',
+    borderRadius: 12,
+    paddingHorizontal: 24,
+    paddingVertical: 16,
+    borderWidth: 1,
+    borderColor: '#333',
   },
   statItem: {
     alignItems: 'center',
@@ -377,34 +405,33 @@ const styles = StyleSheet.create({
   },
   statNumber: {
     color: '#fff',
-    fontSize: 20,
-    fontWeight: 'bold',
-    marginBottom: 4,
+    fontSize: 24,
+    fontWeight: '600',
+    fontFamily: 'monospace',
   },
   statLabel: {
-    color: '#ccc',
+    color: '#888',
     fontSize: 12,
-    fontWeight: '500',
+    fontFamily: 'monospace',
+    marginTop: 4,
   },
   statDivider: {
     width: 1,
-    height: 30,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    height: 40,
+    backgroundColor: '#333',
     marginHorizontal: 16,
   },
   analyticsSection: {
-    marginBottom: 24,
-    backgroundColor: '#111',
-    borderRadius: 8,
-    padding: 16,
-    borderWidth: 0.5,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
+    paddingHorizontal: 16,
+    paddingVertical: 20,
   },
   sectionTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#fff',
-    marginBottom: 15,
+    color: '#666',
+    fontSize: 12,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+    fontFamily: 'monospace',
+    marginBottom: 16,
   },
   overviewCards: {
     flexDirection: 'row',
@@ -413,42 +440,44 @@ const styles = StyleSheet.create({
   },
   statCard: {
     flex: 1,
-    backgroundColor: '#1A1A1A',
+    backgroundColor: '#111',
     borderRadius: 8,
     padding: 16,
     alignItems: 'center',
-    borderWidth: 0.5,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderWidth: 1,
+    borderColor: '#333',
   },
   topList: {
-    gap: 8,
+    gap: 12,
   },
   topListItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    backgroundColor: '#1A1A1A',
-    borderRadius: 6,
-    borderWidth: 0.5,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    backgroundColor: '#111',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#333',
   },
   topListRank: {
-    color: '#fff',
+    color: '#666',
     fontSize: 14,
-    fontWeight: 'bold',
-    width: 30,
+    fontWeight: '600',
+    fontFamily: 'monospace',
+    width: 40,
   },
   topListName: {
     color: '#fff',
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '500',
+    fontFamily: 'monospace',
     flex: 1,
   },
   topListCount: {
-    color: '#ccc',
-    fontSize: 12,
-    fontWeight: '500',
+    color: '#888',
+    fontSize: 14,
+    fontFamily: 'monospace',
   },
 });
 

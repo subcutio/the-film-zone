@@ -122,7 +122,7 @@ export const PostThreadScreen: React.FC<PostThreadScreenProps> = ({ post, onGoBa
                     <View style={styles.replyHeader}>
                       <Text style={styles.replyDisplayName}>{item.user.displayName}</Text>
                       {item.user.verified && <Text style={styles.verified}>✔️</Text>}
-                      <Text style={styles.replyUsername}>@{item.user.username}</Text>
+                      <Text style={styles.replyUsername}>{item.user.username}</Text>
                       <Text style={styles.replyTimestamp}>· {item.timestamp}</Text>
                     </View>
                     <Text style={styles.replyContent}>{item.content}</Text>

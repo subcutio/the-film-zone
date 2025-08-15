@@ -2,6 +2,18 @@ import { MoviePost, User, Movie } from '../types';
 
 export const mockUsers: User[] = [
   {
+    id: '0',
+    username: 'christian',
+    displayName: 'Christian Dwarica',
+    avatar: 'green',
+    verified: false,
+    followersCount: 1247,
+    followingCount: 892,
+    bio: 'Film enthusiast and movie tracker. Always on the hunt for the next great story.',
+    location: 'San Francisco, CA',
+    joinDate: 'January 2024',
+  },
+  {
     id: '1',
     username: 'cinemafanatic',
     displayName: 'Sarah Chen',
@@ -9,6 +21,11 @@ export const mockUsers: User[] = [
     verified: true,
     followersCount: 15420,
     followingCount: 892,
+    bio: 'Professional film critic and cinema lover. Writing about movies since 2018. Always looking for hidden gems and indie masterpieces.',
+    location: 'Los Angeles, CA',
+    joinDate: 'March 2018',
+    twitter: 'sarahchen_film',
+    instagram: 'sarahchen.cinema',
   },
   {
     id: '2',
@@ -18,6 +35,11 @@ export const mockUsers: User[] = [
     verified: true,
     followersCount: 8920,
     followingCount: 445,
+    bio: 'Film critic and director. Passionate about storytelling and the art of cinema. Host of "The Movie Hour" podcast.',
+    location: 'New York, NY',
+    joinDate: 'June 2019',
+    twitter: 'davidrodriguez_film',
+    instagram: 'davidrodriguez.cinema',
   },
   {
     id: '3',
@@ -27,6 +49,11 @@ export const mockUsers: User[] = [
     verified: false,
     followersCount: 3240,
     followingCount: 156,
+    bio: 'Independent film enthusiast. Discovering and sharing the best indie films from around the world.',
+    location: 'Portland, OR',
+    joinDate: 'September 2020',
+    twitter: 'emma_indie',
+    instagram: 'emma.indie.films',
   },
   {
     id: '4',
@@ -36,6 +63,11 @@ export const mockUsers: User[] = [
     verified: false,
     followersCount: 5670,
     followingCount: 234,
+    bio: 'Big budget blockbuster fanatic! Love the spectacle and excitement of major studio films.',
+    location: 'Chicago, IL',
+    joinDate: 'December 2021',
+    twitter: 'mike_blockbuster',
+    instagram: 'mike.blockbuster',
   },
   {
     id: '5',
@@ -45,6 +77,9 @@ export const mockUsers: User[] = [
     verified: false,
     followersCount: 12,
     followingCount: 3,
+    bio: 'Just getting into movies! Learning about different genres and discovering classics.',
+    location: 'Austin, TX',
+    joinDate: 'February 2024',
   },
 ];
 

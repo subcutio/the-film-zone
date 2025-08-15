@@ -22,9 +22,13 @@ import { WatchedBottomSheet, RatingDetails } from '../components/RatingDetailsBo
 import { SavedBottomSheet, SavedDetails } from '../components/SavedBottomSheet';
 import { ShareRecommendationSheet } from '../components/ShareRecommendationSheet';
 import { useLibrary } from '../context/LibraryContext';
+import { useUserProfile } from '../context/UserProfileContext';
 import { getMovieWatchProviders } from '../services/tmdbApi';
 import Svg, { Circle } from 'react-native-svg';
 import { mockMovieActivityPosts, mockUsers } from '../utils/mockData';
+import { addUserReview, addUserWatched, addUserSaved } from './FeedScreen';
+import { Movie } from '../types';
+import { formatRuntime } from '../utils/runtimeUtils';
 
 
 const { width, height } = Dimensions.get('window');
@@ -55,6 +59,7 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
   const navigation = useNavigation();
   const { data: movie, loading, error } = useMovieDetails(movieId);
   const { data: trendingData, loading: trendingLoading } = useTrendingMovies('week', 1);
+  const { userProfile } = useUserProfile();
   const [userRating, setUserRating] = useState<'loved' | 'liked' | 'disliked' | null>(null);
   const [showRecommend, setShowRecommend] = useState(false);
   const [showRatingDetails, setShowRatingDetails] = useState(false);
@@ -144,24 +149,47 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
           watchedWith: details.watchedWith,
           recommendation: null,
           movieYear: yearValue,
+          movieDirector: movie.director || '',
+          movieRuntime: movie.runtime || '',
         };
         addReview(review);
+        
+        // Add to social feed if there's a review
+        if (details.recommendations && details.recommendations.trim() !== '') {
+          const movieForFeed: Movie = {
+            id: movie.id.toString(),
+            title: movie.title,
+            year: parseInt(yearValue) || 0,
+            poster: movie.poster || '',
+            rating: movie.rating || 0,
+            genre: Array.isArray(movie.genre) ? movie.genre : [movie.genre || 'Unknown'],
+            director: movie.director || '',
+            runtime: movie.runtime || '',
+          };
+          addUserReview(movieForFeed, details.recommendations, userProfile);
+          console.log('🎬 Social Feed: Added review to friends feed!');
+        }
       }
 
       // Save ALL the watch data
+      const posterUrl = movie.poster || (movie.poster_path ? `https://image.tmdb.org/t/p/w500${movie.poster_path}` : '');
+      console.log('MovieDetailsScreen Debug - Original movie.poster:', movie.poster);
+      console.log('MovieDetailsScreen Debug - Original movie.poster_path:', movie.poster_path);
+      console.log('MovieDetailsScreen Debug - Constructed poster URL:', posterUrl);
+      
       const movieData = {
         id: movie.id.toString(),
         title: movie.title,
         year: parseInt(yearValue) || 0,
         director: movie.director || '',
-        poster: movie.poster || (movie.poster_path ? `https://image.tmdb.org/t/p/w500${movie.poster_path}` : ''),
+        poster: posterUrl,
         genre: Array.isArray(movie.genre) ? movie.genre.join(', ') : '',
         runtime: movie.runtime || '',
         dateAdded: new Date().toISOString(),
         isWatched: true,
         watchStatus: 'watched' as const,
-        // Save ALL watch data
-        ...(details.watchDate ? { watchedDates: [details.watchDate.toISOString()] } : {}),
+        // Always include watchedDates - use specific date if provided, otherwise use empty array for "No Date"
+        watchedDates: details.watchDate ? [details.watchDate.toISOString()] : [],
         watchedWith: details.watchedWith && details.watchedWith.trim() !== '' ? [details.watchedWith] : ['alone'],
         rating: details.reviewRating || null,
         reviewId: reviewId,
@@ -174,10 +202,27 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
         eloComparisons: details.eloComparisons || [],
       };
       
+      console.log('MovieDetailsScreen Debug - Original movie.runtime:', movie.runtime);
       console.log('MovieDetailsScreen Debug - Saving movie data:', movieData);
       console.log('MovieDetailsScreen Debug - Details from bottom sheet:', details);
       
       addToLibrary(movieData);
+      
+      // Only add to social feed as watched activity if there's NO review
+      if (!details.recommendations || details.recommendations.trim() === '') {
+        const movieForFeed: Movie = {
+          id: movie.id.toString(),
+          title: movie.title,
+          year: parseInt(yearValue) || 0,
+          poster: movie.poster || '',
+          rating: movie.rating || 0,
+          genre: Array.isArray(movie.genre) ? movie.genre : [movie.genre || 'Unknown'],
+          director: movie.director || '',
+          runtime: movie.runtime || '',
+        };
+        addUserWatched(movieForFeed, userProfile);
+        console.log('🎬 Social Feed: Added watched activity to friends feed!');
+      }
 
       // Send action to feed
       if (onAddUserAction) {
@@ -258,6 +303,20 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
         savedWatchWith: details.watchWith,
         whyWatch: details.whyWatch,
       });
+
+      // Add to social feed as saved activity
+      const movieForFeed: Movie = {
+        id: movie.id.toString(),
+        title: movie.title,
+        year: parseInt(yearValue) || 0,
+        poster: movie.poster || '',
+        rating: movie.rating || 0,
+        genre: Array.isArray(movie.genre) ? movie.genre : [movie.genre || 'Unknown'],
+        director: movie.director || '',
+        runtime: movie.runtime || '',
+      };
+              addUserSaved(movieForFeed, userProfile);
+      console.log('🎬 Social Feed: Added saved activity to friends feed!');
 
       // Send action to feed
       if (onAddUserAction) {
@@ -548,12 +607,7 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
     );
   }
 
-  const formatRuntime = (minutes: number | undefined) => {
-    if (!minutes) return 'N/A';
-    const hours = Math.floor(minutes / 60);
-    const mins = minutes % 60;
-    return `${hours}h ${mins}m`;
-  };
+
 
   const getRatingColor = (rating: 'loved' | 'liked' | 'disliked') => {
     switch (rating) {
@@ -645,48 +699,78 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
                   </Text>
                 </View>
               )}
-              {/* Watched/rating icon and date overlay */}
+              {/* Date watched overlay - top left */}
               {savedMovie?.isWatched && (
-                <View style={{ position: 'absolute', top: 8, right: 8, alignItems: 'center' }}>
-                  {savedMovie.rating && (
-                    <Ionicons
-                      name={getRatingIcon(savedMovie.rating)}
-                      size={28}
-                      color={getRatingColor(savedMovie.rating)}
-                      style={{ marginBottom: 2 }}
-                    />
-                  )}
-                  <View style={{ backgroundColor: 'rgba(0,0,0,0.7)', borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2, marginTop: 2, alignItems: 'flex-start' }}>
-                    <Text style={{ color: '#fff', fontSize: 11, fontWeight: '600', textAlign: 'left' }}>
-                      {savedMovie.watchedDates && savedMovie.watchedDates.length > 0 && savedMovie.watchedDates[0]
+                <View style={{ position: 'absolute', top: 8, left: 8 }}>
+                  <View style={styles.ratingIconContainer}>
+                    <Text style={{ color: '#fff', fontSize: 11, fontWeight: '600', textAlign: 'center' }}>
+                      {savedMovie.watchedDates && savedMovie.watchedDates.length > 0 && savedMovie.watchedDates[0] && savedMovie.watchedDates[0] !== 'No Date' && savedMovie.watchedDates[0] !== 'Invalid Date'
                         ? (() => {
                             const d = new Date(savedMovie.watchedDates[0]);
+                            if (isNaN(d.getTime()) || d.toString() === 'Invalid Date') return 'No Date';
                             const mm = String(d.getMonth() + 1).padStart(2, '0');
                             const dd = String(d.getDate()).padStart(2, '0');
                             const yy = String(d.getFullYear()).slice(-2);
                             return `${mm}/${dd}/${yy}`;
                           })()
-                        : savedMovie.dateAdded
-                          ? (() => {
-                              const d = new Date(savedMovie.dateAdded);
-                              const mm = String(d.getMonth() + 1).padStart(2, '0');
-                              const dd = String(d.getDate()).padStart(2, '0');
-                              const yy = String(d.getFullYear()).slice(-2);
-                              return `${mm}/${dd}/${yy}`;
-                            })()
-                          : 'No Date'}
+                        : 'No Date'}
                     </Text>
+                  </View>
+                </View>
+              )}
+              {/* Rating icon overlay - top right */}
+              {savedMovie?.isWatched && savedMovie.rating && (
+                <View style={{ position: 'absolute', top: 8, right: 8 }}>
+                  <View style={styles.ratingIconContainer}>
+                    <Ionicons
+                      name={getRatingIcon(savedMovie.rating)}
+                      size={14}
+                      color="#fff"
+                    />
+                  </View>
+                </View>
+              )}
+              {/* Recommendation icon overlay - top right (if no rating but has recommendation) */}
+              {savedMovie?.isWatched && !savedMovie.rating && savedMovie.wouldRecommend && (
+                <View style={{ position: 'absolute', top: 8, right: 8 }}>
+                  <View style={styles.ratingIconContainer}>
+                    <Ionicons
+                      name={savedMovie.wouldRecommend === 'loved' ? 'heart' : savedMovie.wouldRecommend === 'liked' ? 'thumbs-up' : 'thumbs-down'}
+                      size={14}
+                      color="#fff"
+                    />
                   </View>
                 </View>
               )}
               {/* Saved icon overlay if movie is saved but not watched */}
               {savedMovie && !savedMovie.isWatched && (
-                <View style={{ position: 'absolute', top: 8, right: 8, alignItems: 'center' }}>
-                  <Ionicons
-                    name="bookmark"
-                    size={22}
-                    color="#fff"
-                  />
+                <View style={{ position: 'absolute', top: 8, right: 8 }}>
+                  <View style={styles.ratingIconContainer}>
+                    <Ionicons
+                      name="bookmark"
+                      size={14}
+                      color="#fff"
+                    />
+                  </View>
+                </View>
+              )}
+              {/* Save date overlay - top left for saved movies */}
+              {savedMovie && !savedMovie.isWatched && (
+                <View style={{ position: 'absolute', top: 8, left: 8 }}>
+                  <View style={styles.ratingIconContainer}>
+                    <Text style={{ color: '#fff', fontSize: 11, fontWeight: '600', textAlign: 'center' }}>
+                      {savedMovie.dateAdded && savedMovie.dateAdded !== 'No Date' && savedMovie.dateAdded !== 'Invalid Date'
+                        ? (() => {
+                            const d = new Date(savedMovie.dateAdded);
+                            if (isNaN(d.getTime()) || d.toString() === 'Invalid Date') return 'No Date';
+                            const mm = String(d.getMonth() + 1).padStart(2, '0');
+                            const dd = String(d.getDate()).padStart(2, '0');
+                            const yy = String(d.getFullYear()).slice(-2);
+                            return `${mm}/${dd}/${yy}`;
+                          })()
+                        : 'No Date'}
+                    </Text>
+                  </View>
                 </View>
               )}
             </View>
@@ -702,7 +786,7 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
               <View style={styles.statDivider} />
               <View style={styles.statItem}>
                 <Text style={styles.statLabel}>Runtime</Text>
-                <Text style={styles.statValue}>{movie.runtime || 'N/A'}</Text>
+                <Text style={styles.statValue}>{formatRuntime(movie.runtime)}</Text>
               </View>
               <View style={styles.statDivider} />
               <View style={styles.statItem}>
@@ -764,7 +848,10 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
                   movieTitle: movie.title, 
                   totalReviews: 24,
                   moviePoster: movie.poster || (movie.poster_path ? `https://image.tmdb.org/t/p/w500${movie.poster_path}` : ''),
-                  movieYear: movie.year?.toString() || ''
+                  movieYear: movie.year?.toString() || '',
+                  movieDirector: movie.director || '',
+                  movieRuntime: movie.runtime || '',
+                  movieGenre: Array.isArray(movie.genre) ? movie.genre.join(', ') : ''
                 })}
             >
               <Ionicons 
@@ -1898,6 +1985,14 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 16,
     fontWeight: '600',
+  },
+  ratingIconContainer: {
+    backgroundColor: '#000000',
+    borderRadius: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 8,
+    borderWidth: 0.3,
+    borderColor: 'rgba(255, 255, 255, 0.3)',
   },
 
 }); 

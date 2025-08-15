@@ -10,6 +10,8 @@ export interface User {
   location?: string;
   website?: string;
   joinDate?: string;
+  twitter?: string;
+  instagram?: string;
   following?: number;
   followers?: number;
   posts?: number;

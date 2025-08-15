@@ -1,4 +1,7 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext, useState, useEffect } from 'react';
+import { auth, db } from '../config/firebase';
+import { doc, getDoc, setDoc, onSnapshot } from 'firebase/firestore';
+import { onAuthStateChanged } from 'firebase/auth';
 
 export type Movie = {
   id: string;
@@ -51,6 +54,30 @@ export type Review = {
   watchedWith?: string;
   recommendation?: 'yes' | 'no' | null;
   movieYear?: string;
+  movieDirector?: string;
+  movieRuntime?: string;
+  userId?: string;
+  username?: string;
+  displayName?: string;
+  userAvatar?: string;
+};
+
+export type Comment = {
+  id: string;
+  movieId: string;
+  movieTitle: string;
+  moviePoster: string;
+  commentText: string;
+  rating?: 'loved' | 'liked' | 'disliked' | null;
+  dateAdded: string;
+  userId: string;
+  username: string;
+  displayName: string;
+  userAvatar?: string;
+  movieYear?: string;
+  movieDirector?: string;
+  movieRuntime?: string;
+  movieGenre?: string;
 };
 
 export type Playlist = {
@@ -66,21 +93,31 @@ export type Playlist = {
 type LibraryContextType = {
   library: Movie[];
   reviews: Review[];
+  comments: Comment[];
   playlists: Playlist[];
-  addToLibrary: (movie: Movie) => void;
-  removeFromLibrary: (movieId: string) => void;
-  toggleWatched: (movieId: string) => void;
-  setWatchStatus: (movieId: string, status: Movie['watchStatus']) => void;
-  addWatchedDate: (movieId: string, date: string) => void;
-  removeWatchedDate: (movieId: string, date: string) => void;
-  addReview: (review: Review) => void;
-  removeReview: (reviewId: string) => void;
-  createPlaylist: (playlist: Omit<Playlist, 'id' | 'createdAt' | 'updatedAt'>) => void;
-  updatePlaylist: (playlistId: string, updates: Partial<Playlist>) => void;
-  deletePlaylist: (playlistId: string) => void;
-  addMovieToPlaylist: (playlistId: string, movieId: string) => void;
-  removeMovieFromPlaylist: (playlistId: string, movieId: string) => void;
+  loading: boolean;
+  addToLibrary: (movie: Movie) => Promise<void>;
+  removeFromLibrary: (movieId: string) => Promise<void>;
+  toggleWatched: (movieId: string) => Promise<void>;
+  setWatchStatus: (movieId: string, status: Movie['watchStatus']) => Promise<void>;
+  addWatchedDate: (movieId: string, date: string) => Promise<void>;
+  removeWatchedDate: (movieId: string, date: string) => Promise<void>;
+  addReview: (review: Review) => Promise<void>;
+  removeReview: (reviewId: string) => Promise<void>;
+  addComment: (comment: Comment) => Promise<void>;
+  removeComment: (commentId: string) => Promise<void>;
+  deleteAllUserData: (userId: string) => Promise<void>;
+  createPlaylist: (playlist: Omit<Playlist, 'id' | 'createdAt' | 'updatedAt'>) => Promise<void>;
+  updatePlaylist: (playlistId: string, updates: Partial<Playlist>) => Promise<void>;
+  deletePlaylist: (playlistId: string) => Promise<void>;
+  addMovieToPlaylist: (playlistId: string, movieId: string) => Promise<void>;
+  removeMovieFromPlaylist: (playlistId: string, movieId: string) => Promise<void>;
   generateAutoPlaylists: () => void;
+  updateMovieRuntime: (movieId: string, runtime: string) => Promise<void>;
+  updateMovieRating: (movieId: string, rating: 'loved' | 'liked' | 'disliked' | null) => Promise<void>;
+  removeDuplicates: () => void;
+  loadOnboardingMovies: (watchedMovies: any[], watchlistMovies: any[]) => Promise<void>;
+  getUserLibrary: (userId: string) => Promise<{ watchedMovies: Movie[], savedMovies: Movie[], reviews: Review[] }>;
 };
 
 const LibraryContext = createContext<LibraryContextType | undefined>(undefined);
@@ -88,234 +125,715 @@ const LibraryContext = createContext<LibraryContextType | undefined>(undefined);
 export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [library, setLibrary] = useState<Movie[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
+  const [comments, setComments] = useState<Comment[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  const addToLibrary = (movie: Movie) => {
-    setLibrary((prev) => {
-      if (prev.find((m) => m.id === movie.id)) return prev;
-      return [
-        ...prev,
-        {
-          ...movie,
-          dateAdded: new Date().toISOString(),
-          watchStatus: movie.watchStatus || 'plan',
-          watchedDates: movie.watchedDates || [],
-          watchedWith: movie.watchedWith || [],
-          rating: movie.rating || null,
-          reviewId: movie.reviewId || null,
-        },
-      ];
+  // Load user's library from Firebase
+  useEffect(() => {
+    const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
+      if (user) {
+        const userRef = doc(db, 'users', user.uid);
+        const unsubscribeLibrary = onSnapshot(userRef, (doc) => {
+          if (doc.exists()) {
+            const data = doc.data();
+            
+            // Convert Firebase movie data to Movie objects
+            const watchedMovies = (data.watchedMovies || []).map((movie: any) => {
+              console.log(`LibraryContext Debug - Loading movie from Firebase: ${movie.title}`, {
+                poster_path: movie.poster_path,
+                poster_path_type: typeof movie.poster_path,
+                poster_path_length: movie.poster_path?.length || 0,
+                has_poster_path: !!movie.poster_path
+              });
+              
+              // Reconstruct poster URL more robustly
+              let posterUrl = '';
+              if (movie.poster_path) {
+                if (movie.poster_path.startsWith('/')) {
+                  // Path already starts with / - construct full URL
+                  posterUrl = `https://image.tmdb.org/t/p/w500${movie.poster_path}`;
+                } else {
+                  // Just the filename - add the path
+                  posterUrl = `https://image.tmdb.org/t/p/w500/${movie.poster_path}`;
+                }
+              }
+              console.log(`LibraryContext Debug - Constructed poster URL for ${movie.title}:`, posterUrl);
+              
+              return {
+                id: movie.id.toString(),
+                title: movie.title,
+                year: movie.year || new Date(movie.release_date).getFullYear(),
+                director: movie.director || '', // Preserve director from onboarding
+                poster: posterUrl,
+                genre: movie.genre || '', // Preserve genre from onboarding
+                runtime: movie.runtime, // Preserve runtime from onboarding
+                dateAdded: movie.dateAdded || new Date().toISOString(), // Preserve original dateAdded
+                isWatched: true,
+                watchStatus: 'watched' as const,
+                watchedDates: movie.watchedDates || [new Date().toISOString()], // Preserve watchedDates from onboarding
+                // Preserve rating data from Firebase
+                rating: movie.rating || null,
+                wouldRecommend: movie.wouldRecommend || null,
+                taggedFriend: movie.taggedFriend || null,
+                watchedWith: movie.watchedWith || [],
+                selectedLists: movie.selectedLists || [],
+                reviewId: movie.reviewId || null,
+                // Additional watch data
+                comparisonMovie: movie.comparisonMovie || null,
+                comparisonResult: movie.comparisonResult || null,
+                eloComparisons: movie.eloComparisons || [],
+              };
+            });
+
+            const savedMovies = (data.savedMovies || []).map((movie: any) => {
+              console.log(`LibraryContext Debug - Loading saved movie from Firebase: ${movie.title}`, {
+                poster_path: movie.poster_path,
+                poster_path_type: typeof movie.poster_path,
+                poster_path_length: movie.poster_path?.length || 0,
+                has_poster_path: !!movie.poster_path
+              });
+              
+              // Reconstruct poster URL more robustly for saved movies too
+              let posterUrl = '';
+              if (movie.poster_path) {
+                if (movie.poster_path.startsWith('/')) {
+                  // Path already starts with / - construct full URL
+                  posterUrl = `https://image.tmdb.org/t/p/w500${movie.poster_path}`;
+                } else {
+                  // Just the filename - add the path
+                  posterUrl = `https://image.tmdb.org/t/p/w500/${movie.poster_path}`;
+                }
+              }
+              console.log(`LibraryContext Debug - Constructed poster URL for saved movie ${movie.title}:`, posterUrl);
+              
+              return {
+                id: movie.id.toString(),
+                title: movie.title,
+                year: new Date(movie.release_date).getFullYear(),
+                director: '',
+                poster: posterUrl,
+                dateAdded: movie.dateAdded || new Date().toISOString(), // Preserve original dateAdded
+                isWatched: false,
+                watchStatus: 'plan' as const,
+                rating: null,
+              };
+            });
+
+            setLibrary([...watchedMovies, ...savedMovies]);
+            console.log('LibraryContext - Loading reviews from Firebase:', data.reviews);
+            console.log('LibraryContext - Reviews length from Firebase:', data.reviews?.length || 0);
+            console.log('LibraryContext - Full user data from Firebase:', data);
+            console.log('LibraryContext - Setting reviews state with:', data.reviews?.length || 0, 'reviews');
+            console.log('LibraryContext - Reviews data type:', typeof data.reviews);
+            console.log('LibraryContext - Reviews is array:', Array.isArray(data.reviews));
+            console.log('LibraryContext - Reviews data structure:', JSON.stringify(data.reviews, null, 2));
+            // Ensure we always set an array, even if Firebase returns null
+            const reviewsArray = Array.isArray(data.reviews) ? data.reviews : [];
+            console.log('LibraryContext - Setting reviews array:', reviewsArray);
+            setReviews(reviewsArray);
+            
+            // Force a re-render by updating the state again
+            setTimeout(() => {
+              setReviews([...reviewsArray]);
+            }, 100);
+            setPlaylists(data.playlists || []);
+          } else {
+            setLibrary([]);
+            setReviews([]);
+            setPlaylists([]);
+          }
+          setLoading(false);
+        }, (error) => {
+          console.error('Error fetching library:', error);
+          setLoading(false);
+        });
+
+        return () => unsubscribeLibrary();
+      } else {
+        setLibrary([]);
+        setReviews([]);
+        setPlaylists([]);
+        setLoading(false);
+      }
     });
+
+    return () => unsubscribeAuth();
+  }, []);
+
+  // Clean up duplicates when library changes
+  React.useEffect(() => {
+    if (library.length > 0) {
+      const uniqueMovies = library.filter((movie, index, self) => 
+        index === self.findIndex(m => m.id === movie.id)
+      );
+      if (uniqueMovies.length !== library.length) {
+        setLibrary(uniqueMovies);
+      }
+    }
+  }, [library]);
+
+  // Helper function to remove undefined values from objects
+  const removeUndefinedValues = (obj: any): any => {
+    if (obj === null || obj === undefined) return null;
+    if (typeof obj !== 'object') return obj;
+    if (Array.isArray(obj)) return obj.map(removeUndefinedValues);
+    
+    const cleaned: any = {};
+    for (const [key, value] of Object.entries(obj)) {
+      if (value !== undefined) {
+        cleaned[key] = removeUndefinedValues(value);
+      }
+    }
+    return cleaned;
   };
 
-  const removeFromLibrary = (movieId: string) => {
-    setLibrary((prev) => prev.filter((movie) => movie.id !== movieId));
+  // Helper function to clean review data for Firebase
+  const cleanReviewForFirebase = (review: Review) => {
+    const cleaned: any = {
+      id: review.id,
+      movieId: review.movieId,
+      movieTitle: review.movieTitle,
+      moviePoster: review.moviePoster,
+      reviewText: review.reviewText,
+      rating: review.rating,
+      dateAdded: review.dateAdded,
+    };
+
+    // Only add optional properties that are not undefined
+    if (review.movieGenre !== undefined) cleaned.movieGenre = review.movieGenre;
+    if (review.watchedWith !== undefined) cleaned.watchedWith = review.watchedWith;
+    if (review.recommendation !== undefined) cleaned.recommendation = review.recommendation;
+    if (review.movieYear !== undefined) cleaned.movieYear = review.movieYear;
+    if (review.movieDirector !== undefined) cleaned.movieDirector = review.movieDirector;
+    if (review.movieRuntime !== undefined) cleaned.movieRuntime = review.movieRuntime;
+
+    return cleaned;
   };
 
-  const toggleWatched = (movieId: string) => {
-    setLibrary((prev) => 
-      prev.map((movie) => 
-        movie.id === movieId 
-          ? { ...movie, isWatched: !movie.isWatched }
-          : movie
-      )
-    );
+  // Helper function to clean movie data for Firebase
+  const cleanMovieForFirebase = (movie: Movie) => {
+    const cleaned: any = {
+      id: parseInt(movie.id),
+      title: movie.title,
+      release_date: new Date(movie.year, 0, 1).toISOString(),
+      dateAdded: movie.dateAdded,
+    };
+
+    // Only add properties that are not undefined
+    if (movie.runtime !== undefined) cleaned.runtime = movie.runtime;
+    if (movie.genre !== undefined) cleaned.genre = movie.genre;
+    if (movie.director !== undefined) cleaned.director = movie.director;
+    if (movie.year !== undefined) cleaned.year = movie.year;
+    if (movie.watchedDates !== undefined) cleaned.watchedDates = movie.watchedDates;
+    if (movie.rating !== undefined) cleaned.rating = movie.rating;
+    if (movie.wouldRecommend !== undefined) cleaned.wouldRecommend = movie.wouldRecommend;
+    if (movie.taggedFriend !== undefined) cleaned.taggedFriend = movie.taggedFriend;
+    if (movie.watchedWith !== undefined) cleaned.watchedWith = movie.watchedWith;
+    if (movie.selectedLists !== undefined) cleaned.selectedLists = movie.selectedLists;
+    if (movie.reviewId !== undefined) cleaned.reviewId = movie.reviewId;
+    if (movie.comparisonMovie !== undefined) cleaned.comparisonMovie = movie.comparisonMovie;
+    if (movie.comparisonResult !== undefined) cleaned.comparisonResult = movie.comparisonResult;
+    if (movie.eloComparisons !== undefined) cleaned.eloComparisons = movie.eloComparisons;
+
+    // Handle poster path
+    let posterPath = '';
+    if (movie.poster) {
+      if (movie.poster.startsWith('https://image.tmdb.org/t/p/')) {
+        posterPath = movie.poster.replace('https://image.tmdb.org/t/p/w500', '');
+      } else if (movie.poster.startsWith('/')) {
+        posterPath = movie.poster;
+      } else {
+        posterPath = movie.poster.split('/').pop()?.split('?')[0] || '';
+      }
+    }
+    cleaned.poster_path = posterPath;
+
+    return cleaned;
   };
 
-  const setWatchStatus = (movieId: string, status: Movie['watchStatus']) => {
-    setLibrary((prev) =>
-      prev.map((movie) =>
-        movie.id === movieId
-          ? { ...movie, watchStatus: status }
-          : movie
-      )
-    );
+  const saveToFirebase = async (newLibrary: Movie[], newReviews: Review[] = reviews, newPlaylists: Playlist[] = playlists, preserveReviews: boolean = false, newComments: Comment[] = comments) => {
+    const user = auth.currentUser;
+    if (!user) return;
+
+    try {
+      const userRef = doc(db, 'users', user.uid);
+      const watchedMoviesForFirebase = newLibrary.filter(movie => movie.isWatched).map(movie => {
+        console.log(`LibraryContext Debug - Movie data before saving:`, {
+          title: movie.title,
+          poster: movie.poster,
+          posterType: typeof movie.poster,
+          posterLength: movie.poster?.length || 0,
+          hasPoster: !!movie.poster
+        });
+        
+        return cleanMovieForFirebase(movie);
+      });
+      
+            // Always save an array for reviews, even if empty
+      const reviewsToSave = newReviews.map(review => cleanReviewForFirebase(review));
+      
+      const dataToSave = {
+        watchedMovies: watchedMoviesForFirebase,
+        savedMovies: newLibrary.filter(movie => !movie.isWatched).map(movie => cleanMovieForFirebase(movie)),
+        reviews: reviewsToSave,
+        comments: newComments,
+        playlists: removeUndefinedValues(newPlaylists),
+      };
+
+      // Final check - remove any remaining undefined values
+      const finalData = JSON.parse(JSON.stringify(dataToSave, (key, value) => 
+        value === undefined ? null : value
+      ));
+      
+      console.log('LibraryContext - Final data to save:', JSON.stringify(finalData, null, 2));
+      console.log('LibraryContext - Reviews being saved:', finalData.reviews);
+      await setDoc(userRef, finalData, { merge: true });
+      console.log('LibraryContext - Saved to Firebase with reviews:', newReviews);
+    } catch (error) {
+      console.error('Error saving to Firebase:', error);
+    }
   };
 
-  const addWatchedDate = (movieId: string, date: string) => {
-    setLibrary((prev) =>
-      prev.map((movie) =>
-        movie.id === movieId
-          ? { ...movie, watchedDates: [...(movie.watchedDates || []), date] }
-          : movie
-      )
-    );
-  };
-
-  const removeWatchedDate = (movieId: string, date: string) => {
-    setLibrary((prev) =>
-      prev.map((movie) =>
-        movie.id === movieId
-          ? { ...movie, watchedDates: (movie.watchedDates || []).filter((d) => d !== date) }
-          : movie
-      )
-    );
-  };
-
-  const addReview = (review: Review) => {
-    setReviews((prev) => {
-      // Remove any existing review for this movie
-      const filtered = prev.filter((r) => r.movieId !== review.movieId);
-      return [...filtered, { ...review, dateAdded: new Date().toISOString() }];
+  const addToLibrary = async (movie: Movie) => {
+    console.log('LibraryContext Debug - Adding movie to library:', {
+      title: movie.title,
+      poster: movie.poster,
+      id: movie.id,
+      hasPoster: !!movie.poster,
+      posterLength: movie.poster?.length || 0
     });
+    const newLibrary = [...library, movie];
+    setLibrary(newLibrary);
+    await saveToFirebase(newLibrary, reviews, playlists, true);
   };
 
-  const removeReview = (reviewId: string) => {
-    setReviews((prev) => prev.filter((review) => review.id !== reviewId));
+  const removeFromLibrary = async (movieId: string) => {
+    const newLibrary = library.filter(movie => movie.id !== movieId);
+    setLibrary(newLibrary);
+    await saveToFirebase(newLibrary, reviews, playlists, true);
   };
 
-  const createPlaylist = (playlist: Omit<Playlist, 'id' | 'createdAt' | 'updatedAt'>) => {
+  const toggleWatched = async (movieId: string) => {
+    const newLibrary = library.map(movie => 
+      movie.id === movieId 
+        ? { ...movie, isWatched: !movie.isWatched, watchStatus: (!movie.isWatched ? 'watched' : 'plan') as Movie['watchStatus'] }
+        : movie
+    );
+    setLibrary(newLibrary);
+    await saveToFirebase(newLibrary, reviews, playlists, true);
+  };
+
+  const setWatchStatus = async (movieId: string, status: Movie['watchStatus']) => {
+    const newLibrary = library.map(movie => 
+      movie.id === movieId 
+        ? { ...movie, watchStatus: status, isWatched: status === 'watched' }
+        : movie
+    );
+    setLibrary(newLibrary);
+    await saveToFirebase(newLibrary, reviews, playlists, true);
+  };
+
+  const addWatchedDate = async (movieId: string, date: string) => {
+    const newLibrary = library.map(movie => 
+      movie.id === movieId 
+        ? { ...movie, watchedDates: [...(movie.watchedDates || []), date] }
+        : movie
+    );
+    setLibrary(newLibrary);
+    await saveToFirebase(newLibrary, reviews, playlists, true);
+  };
+
+  const removeWatchedDate = async (movieId: string, date: string) => {
+    const newLibrary = library.map(movie => 
+      movie.id === movieId 
+        ? { ...movie, watchedDates: (movie.watchedDates || []).filter(d => d !== date) }
+        : movie
+    );
+    setLibrary(newLibrary);
+    await saveToFirebase(newLibrary, reviews, playlists, true);
+  };
+
+  const addReview = async (review: Review) => {
+    console.log('LibraryContext - Adding review:', review);
+    console.log('LibraryContext - Review object keys:', Object.keys(review));
+    console.log('LibraryContext - Review text length:', review.reviewText?.length);
+    console.log('LibraryContext - Current reviews count:', reviews.length);
+    console.log('LibraryContext - Current reviews array:', reviews);
+    
+    const newReviews = [...reviews, review];
+    console.log('LibraryContext - New reviews array:', newReviews);
+    console.log('LibraryContext - Reviews count before:', reviews.length);
+    console.log('LibraryContext - Reviews count after:', newReviews.length);
+    
+    setReviews(newReviews);
+    console.log('LibraryContext - Reviews state updated');
+    
+    await saveToFirebase(library, newReviews, playlists);
+    console.log('LibraryContext - Review saved to Firebase');
+    
+    // Verify the state was updated
+    console.log('LibraryContext - Final reviews state:', newReviews);
+  };
+
+  const removeReview = async (reviewId: string) => {
+    const newReviews = reviews.filter(review => review.id !== reviewId);
+    setReviews(newReviews);
+    await saveToFirebase(library, newReviews, playlists);
+  };
+
+  const addComment = async (comment: Comment) => {
+    console.log('LibraryContext - Adding comment:', comment);
+    const newComments = [...comments, comment];
+    setComments(newComments);
+    await saveToFirebase(library, reviews, playlists, false, newComments);
+  };
+
+  const removeComment = async (commentId: string) => {
+    const newComments = comments.filter(comment => comment.id !== commentId);
+    setComments(newComments);
+    await saveToFirebase(library, reviews, playlists, false, newComments);
+  };
+
+  const deleteAllUserData = async (userId: string) => {
+    console.log('LibraryContext - Deleting all data for user:', userId);
+    
+    try {
+      // Remove all comments by this user
+      const newComments = comments.filter(comment => comment.userId !== userId);
+      setComments(newComments);
+      
+      // Remove all reviews by this user
+      const newReviews = reviews.filter(review => {
+        // Check if review has userId field, otherwise check username
+        return review.userId !== userId && review.username !== userId;
+      });
+      setReviews(newReviews);
+      
+      // Remove all movies from user's library
+      const newLibrary = library.filter(movie => {
+        // Remove movies that were added by this user
+        // This is a bit tricky since movies don't have userId, 
+        // but we can remove movies that have no watched dates (indicating they were added via comments)
+        return true; // For now, keep all movies as they might be shared
+      });
+      setLibrary(newLibrary);
+      
+      // Save the cleaned data to Firebase
+      await saveToFirebase(newLibrary, newReviews, playlists, false, newComments);
+      
+      console.log('LibraryContext - Successfully deleted all user data for:', userId);
+    } catch (error) {
+      console.error('LibraryContext - Error deleting user data:', error);
+      throw error;
+    }
+  };
+
+  const createPlaylist = async (playlist: Omit<Playlist, 'id' | 'createdAt' | 'updatedAt'>) => {
     const newPlaylist: Playlist = {
       ...playlist,
       id: Date.now().toString(),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
-    setPlaylists((prev) => [...prev, newPlaylist]);
+    const newPlaylists = [...playlists, newPlaylist];
+    setPlaylists(newPlaylists);
+    await saveToFirebase(library, reviews, newPlaylists);
   };
 
-  const updatePlaylist = (playlistId: string, updates: Partial<Playlist>) => {
-    setPlaylists((prev) =>
-      prev.map((playlist) =>
-        playlist.id === playlistId
-          ? { ...playlist, ...updates, updatedAt: new Date().toISOString() }
-          : playlist
-      )
+  const updatePlaylist = async (playlistId: string, updates: Partial<Playlist>) => {
+    const newPlaylists = playlists.map(playlist => 
+      playlist.id === playlistId 
+        ? { ...playlist, ...updates, updatedAt: new Date().toISOString() }
+        : playlist
     );
+    setPlaylists(newPlaylists);
+    await saveToFirebase(library, reviews, newPlaylists);
   };
 
-  const deletePlaylist = (playlistId: string) => {
-    setPlaylists((prev) => prev.filter((playlist) => playlist.id !== playlistId));
+  const deletePlaylist = async (playlistId: string) => {
+    const newPlaylists = playlists.filter(playlist => playlist.id !== playlistId);
+    setPlaylists(newPlaylists);
+    await saveToFirebase(library, reviews, newPlaylists);
   };
 
-  const addMovieToPlaylist = (playlistId: string, movieId: string) => {
-    setPlaylists((prev) =>
-      prev.map((playlist) =>
-        playlist.id === playlistId
-          ? { 
-              ...playlist, 
-              movieIds: [...playlist.movieIds, movieId],
-              updatedAt: new Date().toISOString()
-            }
-          : playlist
-      )
+  const addMovieToPlaylist = async (playlistId: string, movieId: string) => {
+    const newPlaylists = playlists.map(playlist => 
+      playlist.id === playlistId 
+        ? { ...playlist, movieIds: [...playlist.movieIds, movieId], updatedAt: new Date().toISOString() }
+        : playlist
     );
+    setPlaylists(newPlaylists);
+    await saveToFirebase(library, reviews, newPlaylists);
   };
 
-  const removeMovieFromPlaylist = (playlistId: string, movieId: string) => {
-    setPlaylists((prev) =>
-      prev.map((playlist) =>
-        playlist.id === playlistId
-          ? { 
-              ...playlist, 
-              movieIds: playlist.movieIds.filter((id) => id !== movieId),
-              updatedAt: new Date().toISOString()
-            }
-          : playlist
-      )
+  const removeMovieFromPlaylist = async (playlistId: string, movieId: string) => {
+    const newPlaylists = playlists.map(playlist => 
+      playlist.id === playlistId 
+        ? { ...playlist, movieIds: playlist.movieIds.filter(id => id !== movieId), updatedAt: new Date().toISOString() }
+        : playlist
     );
+    setPlaylists(newPlaylists);
+    await saveToFirebase(library, reviews, newPlaylists);
   };
 
   const generateAutoPlaylists = () => {
-    const watchedMovies = library.filter((movie) => movie.isWatched);
-    const autoPlaylists: Playlist[] = [];
+    // Auto-generate playlists based on user's library
+    const lovedMovies = library.filter(movie => movie.rating === 'loved');
+    const recentWatches = library
+      .filter(movie => movie.isWatched)
+      .sort((a, b) => new Date(b.dateAdded).getTime() - new Date(a.dateAdded).getTime())
+      .slice(0, 10);
 
-    // Recent Favorites (loved movies from this year)
-    const thisYear = new Date().getFullYear();
-    const recentFavorites = watchedMovies.filter((movie) => 
-      movie.rating === 'loved' && 
-      movie.watchedDates && 
-      movie.watchedDates.some(date => new Date(date).getFullYear() === thisYear)
-    );
-    if (recentFavorites.length > 0) {
+    const autoPlaylists: Omit<Playlist, 'id' | 'createdAt' | 'updatedAt'>[] = [];
+
+    if (lovedMovies.length > 0) {
       autoPlaylists.push({
-        id: 'auto-recent-favorites',
-        name: 'Recent Favorites',
-        description: 'Movies you loved this year',
-        movieIds: recentFavorites.map(m => m.id),
+        name: 'Favorites',
+        description: 'Movies you loved',
+        movieIds: lovedMovies.map(movie => movie.id),
         isAutoGenerated: true,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
       });
     }
 
-    // Date Night Movies (watched with partner)
-    const dateNightMovies = watchedMovies.filter((movie) => 
-      movie.watchedWith && movie.watchedWith.includes('Partner')
-    );
-    if (dateNightMovies.length > 0) {
+    if (recentWatches.length > 0) {
       autoPlaylists.push({
-        id: 'auto-date-night',
-        name: 'Date Night Movies',
-        description: 'Movies watched with your partner',
-        movieIds: dateNightMovies.map(m => m.id),
+        name: 'Recently Watched',
+        description: 'Your latest watches',
+        movieIds: recentWatches.map(movie => movie.id),
         isAutoGenerated: true,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
       });
     }
 
-    // Family Classics (watched with family)
-    const familyMovies = watchedMovies.filter((movie) => 
-      movie.watchedWith && movie.watchedWith.includes('Family')
-    );
-    if (familyMovies.length > 0) {
-      autoPlaylists.push({
-        id: 'auto-family-classics',
-        name: 'Family Classics',
-        description: 'Movies watched with family',
-        movieIds: familyMovies.map(m => m.id),
-        isAutoGenerated: true,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      });
-    }
+    // Create auto-playlists
+    autoPlaylists.forEach(playlist => createPlaylist(playlist));
+  };
 
-    // This Month's Watches
-    const thisMonth = new Date();
-    thisMonth.setDate(1);
-    const thisMonthMovies = watchedMovies.filter((movie) => 
-      movie.watchedDates && 
-      movie.watchedDates.some(date => new Date(date) >= thisMonth)
+  const updateMovieRuntime = async (movieId: string, runtime: string) => {
+    const newLibrary = library.map(movie => 
+      movie.id === movieId 
+        ? { ...movie, runtime }
+        : movie
     );
-    if (thisMonthMovies.length > 0) {
-      autoPlaylists.push({
-        id: 'auto-this-month',
-        name: 'This Month',
-        description: 'Movies you watched this month',
-        movieIds: thisMonthMovies.map(m => m.id),
-        isAutoGenerated: true,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      });
-    }
+    setLibrary(newLibrary);
+    await saveToFirebase(newLibrary);
+  };
 
-    setPlaylists((prev) => {
-      // Remove old auto-generated playlists and add new ones
-      const manualPlaylists = prev.filter(p => !p.isAutoGenerated);
-      return [...manualPlaylists, ...autoPlaylists];
-    });
+  const updateMovieRating = async (movieId: string, rating: 'loved' | 'liked' | 'disliked' | null) => {
+    const newLibrary = library.map(movie => 
+      movie.id === movieId 
+        ? { ...movie, rating }
+        : movie
+    );
+    setLibrary(newLibrary);
+    await saveToFirebase(newLibrary);
+  };
+
+  const removeDuplicates = () => {
+    const uniqueMovies = library.filter((movie, index, self) => 
+      index === self.findIndex(m => m.id === movie.id)
+    );
+    setLibrary(uniqueMovies);
+  };
+
+  const loadOnboardingMovies = async (watchedMovies: any[], watchlistMovies: any[]) => {
+    const user = auth.currentUser;
+    if (!user) return;
+
+    try {
+      // Save to Firebase
+      const userRef = doc(db, 'users', user.uid);
+      await setDoc(userRef, {
+        watchedMovies: watchedMovies.map(movie => ({
+          id: movie.id,
+          title: movie.title,
+          release_date: movie.release_date,
+          poster_path: movie.poster_path,
+          runtime: movie.runtime, // Preserve the runtime for hours calculation
+          genre: movie.genre, // Preserve genre for analytics
+          director: movie.director, // Preserve director for analytics
+          year: movie.year, // Preserve year for analytics
+          watchedDates: movie.watchedDates || ['No Date'], // Preserve the watchedDates
+        })),
+        savedMovies: watchlistMovies.map(movie => ({
+          id: movie.id,
+          title: movie.title,
+          release_date: movie.release_date,
+          poster_path: movie.poster_path,
+        })),
+      }, { merge: true });
+
+      // Also add to local library state
+      const onboardingWatchedMovies = watchedMovies.map(movie => {
+        console.log(`LibraryContext Debug - Onboarding movie: ${movie.title}, Runtime: ${movie.runtime}, Type: ${typeof movie.runtime}`);
+        return {
+          id: movie.id.toString(),
+          title: movie.title,
+          year: movie.year || new Date(movie.release_date).getFullYear(),
+          director: movie.director || '',
+          poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
+          genre: movie.genre || '',
+          runtime: movie.runtime, // Preserve runtime for hours calculation
+          dateAdded: new Date().toISOString(),
+          isWatched: true,
+          watchStatus: 'watched' as const,
+          watchedDates: movie.watchedDates || ['No Date'], // Preserve watchedDates
+          rating: null,
+        };
+      });
+
+      const onboardingSavedMovies = watchlistMovies.map(movie => ({
+        id: movie.id.toString(),
+        title: movie.title,
+        year: new Date(movie.release_date).getFullYear(),
+        director: '',
+        poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
+        dateAdded: new Date().toISOString(),
+        isWatched: false,
+        watchStatus: 'plan' as const,
+        rating: null,
+      }));
+
+      // Add to library state
+      setLibrary(prevLibrary => [...prevLibrary, ...onboardingWatchedMovies, ...onboardingSavedMovies]);
+    } catch (error) {
+      console.error('Error saving onboarding movies:', error);
+    }
+  };
+
+  const getUserLibrary = async (userId: string) => {
+    try {
+      const userRef = doc(db, 'users', userId);
+      const userDoc = await getDoc(userRef);
+      
+      if (!userDoc.exists()) {
+        return { watchedMovies: [], savedMovies: [], reviews: [] };
+      }
+
+      const data = userDoc.data();
+      
+      // Convert Firebase movie data to Movie objects
+      const watchedMovies = (data.watchedMovies || []).map((movie: any) => {
+        // Reconstruct poster URL more robustly
+        let posterUrl = '';
+        if (movie.poster_path) {
+          if (movie.poster_path.startsWith('/')) {
+            posterUrl = `https://image.tmdb.org/t/p/w500${movie.poster_path}`;
+          } else {
+            posterUrl = `https://image.tmdb.org/t/p/w500/${movie.poster_path}`;
+          }
+        }
+        
+        return {
+          id: movie.id.toString(),
+          title: movie.title,
+          year: movie.year || new Date(movie.release_date).getFullYear(),
+          director: movie.director || '',
+          poster: posterUrl,
+          genre: movie.genre || '',
+          runtime: movie.runtime,
+          dateAdded: movie.dateAdded || new Date().toISOString(),
+          isWatched: true,
+          watchStatus: 'watched' as const,
+          watchedDates: movie.watchedDates || [new Date().toISOString()],
+          rating: movie.rating || null,
+          wouldRecommend: movie.wouldRecommend || null,
+          taggedFriend: movie.taggedFriend || null,
+          watchedWith: movie.watchedWith || [],
+          selectedLists: movie.selectedLists || [],
+          reviewId: movie.reviewId || null,
+          comparisonMovie: movie.comparisonMovie || null,
+          comparisonResult: movie.comparisonResult || null,
+          eloComparisons: movie.eloComparisons || [],
+        };
+      });
+
+      const savedMovies = (data.savedMovies || []).map((movie: any) => {
+        // Reconstruct poster URL more robustly for saved movies too
+        let posterUrl = '';
+        if (movie.poster_path) {
+          if (movie.poster_path.startsWith('/')) {
+            posterUrl = `https://image.tmdb.org/t/p/w500${movie.poster_path}`;
+          } else {
+            posterUrl = `https://image.tmdb.org/t/p/w500/${movie.poster_path}`;
+          }
+        }
+        
+        return {
+          id: movie.id.toString(),
+          title: movie.title,
+          year: movie.year || new Date(movie.release_date).getFullYear(),
+          director: movie.director || '',
+          poster: posterUrl,
+          genre: movie.genre || '',
+          runtime: movie.runtime,
+          dateAdded: movie.dateAdded || new Date().toISOString(),
+          isWatched: false,
+          watchStatus: 'plan' as const,
+          rating: movie.rating || null,
+          wouldRecommend: movie.wouldRecommend || null,
+          taggedFriend: movie.taggedFriend || null,
+          watchedWith: movie.watchedWith || [],
+          selectedLists: movie.selectedLists || [],
+          reviewId: movie.reviewId || null,
+          comparisonMovie: movie.comparisonMovie || null,
+          comparisonResult: movie.comparisonResult || null,
+          eloComparisons: movie.eloComparisons || [],
+        };
+      });
+
+      const reviews = (data.reviews || []).map((review: any) => ({
+        id: review.id,
+        movieId: review.movieId,
+        movieTitle: review.movieTitle,
+        moviePoster: review.moviePoster,
+        movieGenre: review.movieGenre,
+        reviewText: review.reviewText,
+        rating: review.rating,
+        dateAdded: review.dateAdded,
+        watchedWith: review.watchedWith,
+        recommendation: review.recommendation,
+        movieYear: review.movieYear,
+        movieDirector: review.movieDirector,
+        movieRuntime: review.movieRuntime,
+      }));
+
+      return { watchedMovies, savedMovies, reviews };
+    } catch (error) {
+      console.error('Error fetching user library:', error);
+      return { watchedMovies: [], savedMovies: [], reviews: [] };
+    }
   };
 
   return (
-    <LibraryContext.Provider value={{ 
-      library, 
+    <LibraryContext.Provider value={{
+      library,
       reviews,
+      comments,
       playlists,
-      addToLibrary, 
-      removeFromLibrary, 
+      loading,
+      addToLibrary,
+      removeFromLibrary,
       toggleWatched,
       setWatchStatus,
       addWatchedDate,
       removeWatchedDate,
       addReview,
       removeReview,
+      addComment,
+      removeComment,
+      deleteAllUserData,
       createPlaylist,
       updatePlaylist,
       deletePlaylist,
       addMovieToPlaylist,
       removeMovieFromPlaylist,
-      generateAutoPlaylists
+      generateAutoPlaylists,
+      updateMovieRuntime,
+      updateMovieRating,
+      removeDuplicates,
+      loadOnboardingMovies,
+      getUserLibrary,
     }}>
       {children}
     </LibraryContext.Provider>
@@ -324,6 +842,8 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
 export const useLibrary = () => {
   const context = useContext(LibraryContext);
-  if (!context) throw new Error('useLibrary must be used within a LibraryProvider');
+  if (context === undefined) {
+    throw new Error('useLibrary must be used within a LibraryProvider');
+  }
   return context;
 }; 

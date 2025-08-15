@@ -7,10 +7,24 @@ import { MainScreen } from './src/screens/MainScreen';
 import { TrendingMoviesScreen } from './src/screens/TrendingMoviesScreen';
 import ReviewsScreen from './src/screens/ReviewsScreen';
 import { ShareRecommendationScreen } from './src/screens/ShareRecommendationScreen';
-import SettingsScreen from './src/screens/SettingsScreen';
+import { SettingsScreen } from './src/screens/SettingsScreen';
+import ProfileLibraryScreen from './src/screens/ProfileLibraryScreen';
+import { EditProfileScreen } from './src/screens/EditProfileScreen';
+import UserDeletionScreen from './src/screens/UserDeletionScreen';
+import AuthScreen from './src/screens/AuthScreen';
+import OnboardingScreen from './src/screens/OnboardingScreen';
+
 import { LibraryProvider } from './src/context/LibraryContext';
+import { ProfileProvider } from './src/context/ProfileContext';
+import { UserProfileProvider } from './src/context/UserProfileContext';
+import { FollowProvider } from './src/context/FollowContext';
+import { UsersProvider } from './src/context/UsersContext';
+import { AuthProvider, useAuth } from './src/context/AuthContext';
+import { ActivityIndicator, View, StyleSheet } from 'react-native';
 
 type RootStackParamList = {
+  Onboarding: undefined;
+  Auth: { mode?: 'signin' | 'signup' };
   Main: undefined;
   TrendingMovies: undefined;
   Reviews: {
@@ -23,25 +37,129 @@ type RootStackParamList = {
     moviePoster?: string;
     recommendationCount?: number;
   };
+  ProfileLibrary: {
+    initialTab: string;
+  };
+  EditProfile: undefined;
+  UserDeletion: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList & { Settings: undefined }>();
 
-export default function App() {
+// Wrapper component for OnboardingScreen
+function OnboardingScreenWrapper({ navigation }: any) {
+  const handleCreateAccount = () => {
+    navigation.navigate('Auth', { mode: 'signup' });
+  };
+
+  const handleLogIn = () => {
+    navigation.navigate('Auth', { mode: 'signin' });
+  };
+
+  const handleSkip = () => {
+    navigation.navigate('Auth', { mode: 'signup' });
+  };
+
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
-      <StatusBar style="light" />
-      <LibraryProvider>
-        <NavigationContainer>
-          <Stack.Navigator screenOptions={{ headerShown: false }}>
+    <OnboardingScreen
+      onCreateAccount={handleCreateAccount}
+      onLogIn={handleLogIn}
+    />
+  );
+}
+
+// Wrapper component for AuthScreen
+function AuthScreenWrapper({ navigation, route }: any) {
+  const handleAuthSuccess = () => {
+    // This will be called when authentication succeeds
+    // The AuthContext will automatically update the user state
+    console.log('Authentication successful');
+  };
+
+  const handleBackToOnboarding = () => {
+    navigation.navigate('Onboarding');
+  };
+
+  return (
+    <AuthScreen 
+      onAuthSuccess={handleAuthSuccess} 
+      onBackToOnboarding={handleBackToOnboarding}
+      initialMode={route.params?.mode}
+    />
+  );
+}
+
+function AppContent() {
+  const { user, loading, hasCompletedOnboarding } = useAuth();
+
+  console.log('App.tsx Debug - App state:', { 
+    user: !!user, 
+    userId: user?.uid,
+    loading, 
+    hasCompletedOnboarding 
+  });
+
+  if (loading) {
+    return (
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator size="large" color="#007AFF" />
+      </View>
+    );
+  }
+
+  return (
+    <NavigationContainer>
+      <Stack.Navigator screenOptions={{ headerShown: false }}>
+        {user && hasCompletedOnboarding ? (
+          // User is authenticated and has completed onboarding - show main app
+          <>
             <Stack.Screen name="Main" component={MainScreen} />
             <Stack.Screen name="TrendingMovies" component={TrendingMoviesScreen} />
             <Stack.Screen name="Reviews" component={ReviewsScreen} />
             <Stack.Screen name="ShareRecommendation" component={ShareRecommendationScreen} />
             <Stack.Screen name="Settings" component={SettingsScreen} />
-          </Stack.Navigator>
-        </NavigationContainer>
-      </LibraryProvider>
+            <Stack.Screen name="ProfileLibrary" component={ProfileLibraryScreen} />
+            <Stack.Screen name="EditProfile" component={EditProfileScreen} />
+            <Stack.Screen name="UserDeletion" component={UserDeletionScreen} />
+          </>
+        ) : (
+          // User is not authenticated OR hasn't completed onboarding - show onboarding/auth
+          <>
+            <Stack.Screen name="Onboarding" component={OnboardingScreenWrapper} />
+            <Stack.Screen name="Auth" component={AuthScreenWrapper} />
+          </>
+        )}
+      </Stack.Navigator>
+    </NavigationContainer>
+  );
+}
+
+export default function App() {
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <StatusBar style="light" />
+      <AuthProvider>
+        <UserProfileProvider>
+          <ProfileProvider>
+            <LibraryProvider>
+              <FollowProvider>
+                <UsersProvider>
+                  <AppContent />
+                </UsersProvider>
+              </FollowProvider>
+            </LibraryProvider>
+          </ProfileProvider>
+        </UserProfileProvider>
+      </AuthProvider>
     </GestureHandlerRootView>
   );
 }
+
+const styles = StyleSheet.create({
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#000',
+  },
+});

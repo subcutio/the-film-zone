@@ -6,6 +6,8 @@ import { useLibrary, Review } from '../context/LibraryContext';
 import { Movie as LibraryMovie } from '../context/LibraryContext';
 import { Movie } from '../types';
 import { ENV } from '../config/env';
+import { formatRuntime, runtimeToMinutes } from '../utils/runtimeUtils';
+import { useUserProfile } from '../context/UserProfileContext';
 // Add this import for navigation focus effect
 import { useFocusEffect } from '@react-navigation/native';
 
@@ -45,6 +47,8 @@ interface LibraryScreenProps {
   onOpenFriendLeaderboard?: () => void;
   onOpenRatingDistribution?: () => void;
   onOpenWatchStats?: () => void;
+  onBack?: () => void;
+  showBackButton?: boolean;
 }
 
 const LibraryScreen: React.FC<LibraryScreenProps> = ({ 
@@ -59,15 +63,29 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
   onOpenLeaderboard,
   onOpenFriendLeaderboard,
   onOpenRatingDistribution,
-  onOpenWatchStats
+  onOpenWatchStats,
+  onBack,
+  showBackButton
 }) => {
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState(initialActiveTab);
   const [ratingFilter, setRatingFilter] = useState<'loved' | 'liked' | 'disliked' | null>(null);
-  const { library, reviews, removeFromLibrary, removeReview } = useLibrary();
+  const { library, reviews, removeFromLibrary, removeReview, addToLibrary, removeDuplicates, loading, addReview } = useLibrary();
+  
+
+
+
+  const { userProfile } = useUserProfile();
   const [selectedSaved, setSelectedSaved] = useState<LibraryMovie | null>(null);
   const [savedModalVisible, setSavedModalVisible] = useState(false);
   const [showLevelBanner, setShowLevelBanner] = useState(true);
+
+  // Bulk Add functionality
+  const [bulkAddModalVisible, setBulkAddModalVisible] = useState(false);
+  const [bulkSearchQuery, setBulkSearchQuery] = useState('');
+  const [bulkSearchResults, setBulkSearchResults] = useState<Movie[]>([]);
+  const [selectedMovies, setSelectedMovies] = useState<Movie[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
 
   // Helper function to convert genre IDs to names
   const getGenreName = (genreId: string): string => {
@@ -102,6 +120,22 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
   const handleNavigationAway = () => {
     setShouldRestoreScroll(true);
   };
+
+  // Debug: Check for duplicates when library changes
+  React.useEffect(() => {
+    if (library.length > 0) {
+      const seen = new Set();
+      const duplicates = library.filter((movie) => {
+        const duplicate = seen.has(movie.id);
+        seen.add(movie.id);
+        return duplicate;
+      });
+      
+      if (duplicates.length > 0) {
+        console.log('LibraryScreen Debug - Found duplicates:', duplicates.map(m => ({ id: m.id, title: m.title, rating: m.rating })));
+      }
+    }
+  }, [library]);
 
 
 
@@ -143,14 +177,23 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
   const filteredReviews = reviews.filter((review) => {
     const matchesSearch = review.movieTitle.toLowerCase().includes(search.toLowerCase());
     const hasReviewContent = review.reviewText && review.reviewText.trim().length > 0;
-    return activeTab === 'Reviews' ? matchesSearch && hasReviewContent : false;
+    const shouldShow = activeTab === 'Reviews' ? matchesSearch && hasReviewContent : false;
+    console.log(`Review "${review.movieTitle}": matchesSearch=${matchesSearch}, hasReviewContent=${hasReviewContent}, shouldShow=${shouldShow}`);
+    return shouldShow;
   }).sort((a, b) => {
     // Sort by most recent first
     return new Date(b.dateAdded).getTime() - new Date(a.dateAdded).getTime();
   });
 
-  // Get watched movies for grid
-  const watchedMovies = library.filter((movie) => movie.isWatched);
+  console.log('LibraryScreen - Total reviews:', reviews.length);
+  console.log('LibraryScreen - Filtered reviews:', filteredReviews.length);
+  console.log('LibraryScreen - Active tab:', activeTab);
+
+
+
+  // Get watched movies for grid, sorted by most recently added
+  const watchedMovies = library.filter((movie) => movie.isWatched)
+    .sort((a, b) => new Date(b.dateAdded).getTime() - new Date(a.dateAdded).getTime());
 
   const handleMainTabPress = (tab: string) => {
     setActiveTab(tab);
@@ -232,19 +275,93 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
 
   const handleReviewMoviePress = (review: Review) => {
     if (onPressMovie) {
-      // Convert Review to Movie format for navigation
-      const convertedMovie: Movie = {
+      const movie: Movie = {
         id: review.movieId,
         title: review.movieTitle,
-        year: 0, // We don't store year in reviews, could be added later
+        year: parseInt(review.movieYear || '0'),
         poster: review.moviePoster,
         rating: 0,
-        genre: [],
+        genre: review.movieGenre ? [review.movieGenre] : [],
         director: '',
         runtime: '',
       };
-      onPressMovie(convertedMovie);
+      onPressMovie(movie);
     }
+  };
+
+  // Bulk Add handlers
+  const handleBulkAddPress = () => {
+    setBulkAddModalVisible(true);
+    setSelectedMovies([]);
+    setBulkSearchQuery('');
+    setBulkSearchResults([]);
+  };
+
+  const handleBulkSearch = async (query: string) => {
+    if (query.length < 2) {
+      setBulkSearchResults([]);
+      return;
+    }
+
+    setIsSearching(true);
+    try {
+      const response = await fetch(
+        `https://api.themoviedb.org/3/search/movie?api_key=${ENV.TMDB_API_KEY}&query=${encodeURIComponent(query)}&language=en-US&page=1&include_adult=false`
+      );
+      const data = await response.json();
+      
+      const movies: Movie[] = data.results?.slice(0, 10).map((movie: any) => ({
+        id: movie.id.toString(),
+        title: movie.title,
+        poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
+        backdrop: `https://image.tmdb.org/t/p/original${movie.backdrop_path}`,
+        overview: movie.overview,
+        releaseDate: movie.release_date,
+        rating: movie.vote_average,
+        genreIds: movie.genre_ids || [],
+      })) || [];
+      
+      setBulkSearchResults(movies);
+    } catch (error) {
+      console.error('Error searching movies:', error);
+      setBulkSearchResults([]);
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  const handleMovieSelect = (movie: Movie) => {
+    const isSelected = selectedMovies.some(m => m.id === movie.id);
+    if (isSelected) {
+      setSelectedMovies(selectedMovies.filter(m => m.id !== movie.id));
+    } else {
+      setSelectedMovies([...selectedMovies, movie]);
+    }
+  };
+
+  const handleBulkAddMovies = () => {
+    // Add all selected movies to the library
+    selectedMovies.forEach(movie => {
+      const libraryMovie: LibraryMovie = {
+        id: movie.id,
+        title: movie.title,
+        year: movie.year,
+        director: movie.director || '',
+        poster: movie.poster,
+        genre: movie.genre?.join(', ') || '',
+        runtime: movie.runtime || '',
+        dateAdded: new Date().toISOString(),
+        savedList: 'Bulk Added',
+        priority: 'medium',
+        savedNote: 'Added via bulk add',
+      };
+      addToLibrary(libraryMovie);
+    });
+    
+    setBulkAddModalVisible(false);
+    setSelectedMovies([]);
+    setBulkSearchQuery('');
+    setBulkSearchResults([]);
   };
 
   const renderMovieItem = ({ item }: { item: LibraryMovie }) => {
@@ -280,7 +397,33 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
           }}
         >
         <View style={styles.moviePosterContainer}>
-          <Image source={{ uri: item.poster }} style={styles.moviePoster} />
+          {item.poster ? (
+            <Image 
+              source={{ uri: item.poster }} 
+              style={styles.moviePoster}
+              onError={(error) => {
+                console.log('LibraryScreen Debug - Poster load error for', item.title, ':', error.nativeEvent.error);
+                console.log('LibraryScreen Debug - Poster URL was:', item.poster);
+                // Try a test URL to see if it's a network issue
+                console.log('LibraryScreen Debug - Testing with known working URL: https://image.tmdb.org/t/p/w500/1E5baAaEse26fej7uHcjOgEE2t2.jpg');
+              }}
+              onLoad={() => console.log('LibraryScreen Debug - Poster loaded successfully for', item.title, ':', item.poster)}
+              defaultSource={require('../../assets/icon.png')}
+            />
+          ) : (
+            <View style={[styles.moviePoster, { backgroundColor: '#333', justifyContent: 'center', alignItems: 'center' }]}>
+              <Ionicons name="film-outline" size={24} color="#666" />
+              <Text style={{ color: '#666', fontSize: 10, textAlign: 'center' }}>No Poster</Text>
+            </View>
+          )}
+          
+          {/* Test image to see if image loading works at all */}
+          <Image 
+            source={{ uri: 'https://image.tmdb.org/t/p/w500/1E5baAaEse26fej7uHcjOgEE2t2.jpg' }} 
+            style={[styles.moviePoster, { position: 'absolute', top: 0, left: 0, opacity: 0.1 }]}
+            onError={(error) => console.log('LibraryScreen Debug - Test image failed to load:', error.nativeEvent.error)}
+            onLoad={() => console.log('LibraryScreen Debug - Test image loaded successfully')}
+          />
           {item.isWatched ? (
             <View style={styles.savedIconContainer}>
               <Ionicons name="checkmark-circle" size={16} color="#4ECDC4" />
@@ -301,7 +444,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
             <Text style={styles.movieGenre}>{item.genre}</Text>
           ) : null}
           {item.runtime ? (
-            <Text style={styles.movieRuntime}>{item.runtime}</Text>
+            <Text style={styles.movieRuntime}>{formatRuntime(item.runtime)}</Text>
           ) : null}
           
           {/* Saved movie additional info */}
@@ -347,15 +490,6 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
   };
 
   const renderReviewItem = ({ item }: { item: Review }) => {
-    const getRatingColor = (rating: 'loved' | 'liked' | 'disliked') => {
-      switch (rating) {
-        case 'loved': return '#FF6B6B';
-        case 'liked': return '#4ECDC4';
-        case 'disliked': return '#95A5A6';
-        default: return '#888';
-      }
-    };
-
     const getRatingIcon = (rating: 'loved' | 'liked' | 'disliked') => {
       switch (rating) {
         case 'loved': return 'heart';
@@ -365,64 +499,70 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
       }
     };
 
-    const formatTimeAgo = (dateString: string) => {
+    const formatReviewDate = (dateString: string) => {
       const date = new Date(dateString);
-      const now = new Date();
-      const diffInMs = now.getTime() - date.getTime();
-      const diffInHours = Math.floor(diffInMs / (1000 * 60 * 60));
-      const diffInDays = Math.floor(diffInMs / (1000 * 60 * 60 * 24));
-      
-      if (diffInHours < 1) return 'Just now';
-      if (diffInHours < 24) return `${diffInHours}h ago`;
-      if (diffInDays < 7) return `${diffInDays}d ago`;
-      return formatDate(dateString);
+      const month = (date.getMonth() + 1).toString().padStart(2, '0');
+      const day = date.getDate().toString().padStart(2, '0');
+      const year = date.getFullYear().toString().slice(-2);
+      return `${month}/${day}/${year}`;
     };
 
+    // Use the review's own movie data instead of trying to find it in library
+
     return (
-      <View style={{ paddingVertical: 14, paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: '#222' }}>
-        {/* Movie header */}
-        <View style={styles.reviewMovieHeader}>
-          <View style={styles.reviewPosterContainer}>
+      <View>
+        <View style={styles.reviewCard}>
+          <View style={styles.reviewHeader}>
             <TouchableOpacity onPress={() => handleReviewMoviePress(item)}>
-              <Image source={{ uri: item.moviePoster }} style={styles.reviewMoviePoster} />
+              <Image
+                source={{ uri: item.moviePoster }}
+                style={styles.reviewMoviePoster}
+                resizeMode="cover"
+              />
             </TouchableOpacity>
-          </View>
-          <View style={styles.reviewMovieInfo}>
-            <Text style={styles.reviewMovieTitle}>{item.movieTitle}</Text>
-            <Text style={styles.reviewYear}>{item.movieYear}</Text>
-            <Text style={styles.reviewContent} numberOfLines={2}>{item.reviewText}</Text>
-          </View>
-          <View style={styles.reviewRightColumn}>
-            <TouchableOpacity 
+            <View style={styles.reviewMovieInfo}>
+              <Text style={styles.reviewMovieTitle}>{item.movieTitle} <Text style={styles.reviewMovieYear}>({item.movieYear || 'Unknown'})</Text></Text>
+              <Text style={styles.reviewMovieDirector}>Dir. {item.movieDirector || 'Unknown'}</Text>
+              <Text style={styles.reviewMovieGenres}>{item.movieGenre || 'Unknown'}</Text>
+              <Text style={styles.reviewMovieRuntime}>{formatRuntime(item.movieRuntime)}</Text>
+            </View>
+            <TouchableOpacity
               style={styles.reviewDeleteButton}
               onPress={() => handleRemoveReview(item.id, item.movieTitle)}
             >
               <Ionicons name="ellipsis-horizontal" size={16} color="#666" />
             </TouchableOpacity>
-            <View style={styles.reviewRatingContainer}>
-              <Ionicons 
-                name={getRatingIcon(item.rating)} 
-                size={16} 
-                color={getRatingColor(item.rating)} 
-              />
-            </View>
-            <Text style={styles.reviewDate}>{formatTimeAgo(item.dateAdded)}</Text>
           </View>
         </View>
+        {/* Review text outside container */}
+        {item.reviewText ? (
+          <View style={styles.reviewTextContainer}>
+            <Text style={styles.reviewDate}>{formatReviewDate(item.dateAdded)}</Text>
+            <Text style={styles.reviewText}>{item.reviewText}</Text>
+          </View>
+        ) : null}
+        {/* Dividing line - don't show after the last review */}
+        <View style={styles.reviewDivider} />
       </View>
     );
   };
 
   const renderWatchedGridItem = ({ item }: { item: LibraryMovie }) => {
     const formatWatchDate = () => {
-      if (item.dateAdded) {
-        const date = new Date(item.dateAdded);
+      // Use the actual watch date from watchedDates array, show "No Date" if no watch date
+      if (item.watchedDates && item.watchedDates.length > 0 && item.watchedDates[0]) {
+        // Check if the date is "No Date" string
+        if (item.watchedDates[0] === 'No Date') {
+          return 'No Date';
+        }
+        const date = new Date(item.watchedDates[0]);
         const month = (date.getMonth() + 1).toString().padStart(2, '0');
         const day = date.getDate().toString().padStart(2, '0');
         const year = date.getFullYear().toString().slice(-2);
         return `${month}/${day}/${year}`;
+      } else {
+        return 'No Date';
       }
-      return '';
     };
 
     const getRatingIcon = (rating: 'loved' | 'liked' | 'disliked') => {
@@ -485,6 +625,24 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
       }
     };
 
+    const getPriorityColor = (priority: 'high' | 'medium' | 'low') => {
+      switch (priority) {
+        case 'high': return '#FF6B6B';
+        case 'medium': return '#FFD93D';
+        case 'low': return '#888';
+        default: return '#888';
+      }
+    };
+
+    const getPriorityIcon = (priority: 'high' | 'medium' | 'low') => {
+      switch (priority) {
+        case 'high': return 'star';
+        case 'medium': return 'star-half';
+        case 'low': return 'star-outline';
+        default: return 'star-outline';
+      }
+    };
+
     return (
       <View style={styles.gridItem}>
         <TouchableOpacity 
@@ -493,21 +651,46 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
         >
           <Image source={{ uri: item.poster }} style={styles.gridPoster} />
           
-          {/* Top right corner icons for key info */}
+          {/* Top left corner icon for priority */}
+          {item.priority && (
+            <View style={styles.gridTopLeftIcon}>
+              <Ionicons
+                name={getPriorityIcon(item.priority)}
+                size={16}
+                color={getPriorityColor(item.priority)}
+              />
+            </View>
+          )}
+          
+          {/* Top right corner icons for rating */}
           <View style={styles.gridTopIcons}>
-            {/* Rating icon */}
-            {item.rating && (
-              <Ionicons name={getRatingIcon(item.rating)} size={16} color="#fff" />
+            {/* Rating icon - only show if different from recommendation */}
+            {item.rating && item.rating !== item.wouldRecommend && (
+              <View style={styles.ratingIconContainer}>
+                <Ionicons 
+                  name={item.rating === 'loved' ? 'heart' : item.rating === 'liked' ? 'thumbs-up' : 'thumbs-down'} 
+                  size={14} 
+                  color="#fff" 
+                />
+              </View>
             )}
             
-            {/* Recommendation icon */}
-            {item.wouldRecommend && typeof item.wouldRecommend === 'string' && (
-              <Ionicons name={getRecommendationIcon(item.wouldRecommend)} size={16} color="#fff" />
+            {/* Recommendation icon - show if exists */}
+            {item.wouldRecommend && (
+              <View style={styles.ratingIconContainer}>
+                <Ionicons 
+                  name={item.wouldRecommend === 'loved' ? 'heart' : item.wouldRecommend === 'liked' ? 'thumbs-up' : 'thumbs-down'} 
+                  size={14} 
+                  color="#fff" 
+                />
+              </View>
             )}
             
             {/* Tagged friend icon */}
             {item.taggedFriend && (
-              <Ionicons name="at" size={16} color="#fff" />
+              <View style={styles.ratingIconContainer}>
+                <Ionicons name="at" size={14} color="#fff" />
+              </View>
             )}
           </View>
         </TouchableOpacity>
@@ -522,6 +705,10 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
           <Text style={styles.gridYearText}>
             {item.watchedDates && item.watchedDates.length > 0 && item.watchedDates[0]
               ? (() => {
+                  // Check if the date is "No Date" string
+                  if (item.watchedDates[0] === 'No Date') {
+                    return 'No Date';
+                  }
                   const d = new Date(String(item.watchedDates[0]));
                   const mm = String(d.getMonth() + 1).padStart(2, '0');
                   const dd = String(d.getDate()).padStart(2, '0');
@@ -581,7 +768,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
                 <Text style={styles.rankText}>#{user.rank}</Text>
               </View>
               <View style={styles.userInfo}>
-                <Text style={styles.username}>@{user.username}</Text>
+                <Text style={styles.username}>{user.username}</Text>
                 <Text style={styles.movieCount}>{user.moviesWatched} movies</Text>
               </View>
             </View>
@@ -594,7 +781,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
               <Text style={styles.rankText}>#{finalUserPosition}</Text>
             </View>
             <View style={styles.userInfo}>
-              <Text style={styles.username}>@christiandwarica</Text>
+              <Text style={styles.username}>{userProfile?.username || 'user'}</Text>
               <Text style={styles.movieCount}>{watchedMovies.length} movies</Text>
             </View>
           </View>
@@ -640,7 +827,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
                 <Text style={styles.rankText}>#{user.rank}</Text>
               </View>
               <View style={styles.userInfo}>
-                <Text style={styles.username}>@{user.username}</Text>
+                <Text style={styles.username}>{user.username}</Text>
                 <Text style={styles.movieCount}>{user.moviesWatched} movies</Text>
               </View>
             </View>
@@ -653,7 +840,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
               <Text style={styles.rankText}>#{finalUserPosition}</Text>
             </View>
             <View style={styles.userInfo}>
-              <Text style={styles.username}>@christiandwarica</Text>
+              <Text style={styles.username}>{userProfile?.username || 'user'}</Text>
               <Text style={styles.movieCount}>{watchedMovies.length} movies</Text>
             </View>
           </View>
@@ -666,37 +853,51 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
     // Calculate analytics data
     const watchedMovies = library.filter(m => m.isWatched);
     const savedMovies = library.filter(m => !m.isWatched);
-    const totalHours = watchedMovies.reduce((total, movie) => {
-      if (!movie.runtime) return total;
-      
-      // Parse runtime string - handle different formats like "120", "120 min", "2h 30m", etc.
-      const runtimeStr = movie.runtime.toString().toLowerCase();
-      let minutes = 0;
-      
-      if (runtimeStr.includes('h') && runtimeStr.includes('m')) {
-        // Format: "2h 30m" or "2h30m"
-        const hoursMatch = runtimeStr.match(/(\d+)h/);
-        const minutesMatch = runtimeStr.match(/(\d+)m/);
-        const hours = hoursMatch ? parseInt(hoursMatch[1]) : 0;
-        const mins = minutesMatch ? parseInt(minutesMatch[1]) : 0;
-        minutes = hours * 60 + mins;
-      } else if (runtimeStr.includes('h')) {
-        // Format: "2h" or "2.5h"
-        const hoursMatch = runtimeStr.match(/(\d+(?:\.\d+)?)h/);
-        const hours = hoursMatch ? parseFloat(hoursMatch[1]) : 0;
-        minutes = Math.round(hours * 60);
-      } else if (runtimeStr.includes('min')) {
-        // Format: "120 min" or "120min"
-        const minutesMatch = runtimeStr.match(/(\d+)min/);
-        minutes = minutesMatch ? parseInt(minutesMatch[1]) : 0;
-      } else {
-        // Assume it's just a number (minutes)
-        const numMatch = runtimeStr.match(/(\d+)/);
-        minutes = numMatch ? parseInt(numMatch[1]) : 0;
+    console.log(`LibraryScreen Debug - Total watched movies: ${watchedMovies.length}`);
+    console.log(`LibraryScreen Debug - Movies with runtime: ${watchedMovies.filter(m => m.runtime).length}`);
+    console.log(`LibraryScreen Debug - Movies without runtime: ${watchedMovies.filter(m => !m.runtime).length}`);
+    
+    const totalMinutesWatched = watchedMovies.reduce((total, movie) => {
+      if (!movie.runtime) {
+        console.log(`LibraryScreen Debug - Skipping movie without runtime: ${movie.title}`);
+        return total;
       }
-      
-      return total + minutes;
+      const minutes = runtimeToMinutes(movie.runtime);
+      // Count as 1 for movies with "No Date" or no watchedDates, otherwise count the number of watch dates
+      let watchCount = 1;
+      if (Array.isArray(movie.watchedDates) && movie.watchedDates.length > 0) {
+        // If the movie has "No Date", count as 1, otherwise count the number of actual dates
+        if (movie.watchedDates[0] === 'No Date') {
+          watchCount = 1;
+        } else {
+          watchCount = movie.watchedDates.length;
+        }
+      }
+      console.log(`LibraryScreen Debug - Movie: ${movie.title}, Runtime: ${movie.runtime}, Minutes: ${minutes}, Watch Count: ${watchCount}`);
+      return total + (minutes * watchCount);
     }, 0);
+    const totalHours = totalMinutesWatched / 60;
+    
+    // Format total minutes to "Xh Ym" format
+    const formatHours = (totalMinutes: number) => {
+      const hours = Math.floor(totalMinutes / 60);
+      const minutes = totalMinutes % 60;
+      
+      if (hours === 0) {
+        return `${minutes}m`;
+      } else if (minutes === 0) {
+        return `${hours}h`;
+      } else {
+        return `${hours}h ${minutes}m`;
+      }
+    };
+    
+    console.log(`LibraryScreen Debug - Final total hours: ${totalHours.toFixed(1)}`);
+    console.log(`LibraryScreen Debug - All watched movies:`, watchedMovies.map(m => ({
+      title: m.title,
+      runtime: m.runtime,
+      watchedDates: m.watchedDates
+    })));
 
     // Calculate streak
     const calculateStreak = () => {
@@ -764,11 +965,11 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
       .sort(([,a], [,b]) => b - a)
       .slice(0, 5);
     
-    // Rating analysis - combine both rating and recommendation data
+    // Rating analysis - prioritize rating over wouldRecommend to avoid double counting
     const ratingCounts = {
-      loved: watchedMovies.filter(m => m.rating === 'loved' || m.wouldRecommend === 'loved').length,
-      liked: watchedMovies.filter(m => m.rating === 'liked' || m.wouldRecommend === 'liked').length,
-      disliked: watchedMovies.filter(m => m.rating === 'disliked' || m.wouldRecommend === 'disliked').length,
+      loved: watchedMovies.filter(m => m.rating === 'loved' || (m.wouldRecommend === 'loved' && !m.rating)).length,
+      liked: watchedMovies.filter(m => m.rating === 'liked' || (m.wouldRecommend === 'liked' && !m.rating)).length,
+      disliked: watchedMovies.filter(m => m.rating === 'disliked' || (m.wouldRecommend === 'disliked' && !m.rating)).length,
     };
     
     // Watched with analysis
@@ -814,7 +1015,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
         {/* Streak Card */}
         <View style={styles.streakCard}>
           <View style={styles.streakHeader}>
-            <Text style={styles.streakUsername}>@christiandwarica</Text>
+            <Text style={styles.streakUsername}>@{userProfile?.username?.replace(/^@/, '') || 'user'}</Text>
             <Ionicons name="flame-outline" size={24} color="#FF9500" />
           </View>
           <View style={styles.streakMain}>
@@ -827,15 +1028,30 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
         <View style={styles.overviewCards}>
           <View style={styles.statCard}>
             <Ionicons name="time-outline" size={24} color="#fff" />
-            <Text style={styles.statNumber}>{(totalHours / 60).toFixed(1)}</Text>
+            <Text style={styles.statNumber}>{formatHours(totalMinutesWatched)}</Text>
             <Text style={styles.statLabel}>Hours Watched</Text>
           </View>
           <View style={styles.statCard}>
             <Ionicons name="calendar-outline" size={24} color="#fff" />
             <Text style={styles.statNumber}>{watchedMovies.filter(movie => {
-              const date = new Date(movie.dateAdded);
+              // Only count movies that have a valid watch date (not "no date")
+              if (!movie.watchedDates || movie.watchedDates.length === 0 || !movie.watchedDates[0]) {
+                return false; // Exclude movies with no date
+              }
+              
+              // Check if the date is "No Date" string
+              if (movie.watchedDates[0] === 'No Date') {
+                return false; // Exclude movies with "No Date"
+              }
+              
+              const watchDate = new Date(movie.watchedDates[0]);
               const now = new Date();
-              return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth();
+              const isThisMonth = watchDate.getFullYear() === now.getFullYear() && watchDate.getMonth() === now.getMonth();
+              
+              // Debug logging
+              console.log(`LibraryScreen Debug - Movie: ${movie.title}, Watch Date: ${watchDate.toISOString()}, Current Date: ${now.toISOString()}, Is This Month: ${isThisMonth}`);
+              
+              return isThisMonth;
             }).length.toString()}</Text>
             <Text style={styles.statLabel}>This Month</Text>
           </View>
@@ -984,6 +1200,10 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
                   watchedMovies.filter(movie => {
                     // Only count movies with real watch dates (not "No Date")
                     if (movie.watchedDates && movie.watchedDates.length > 0 && movie.watchedDates[0]) {
+                      // Check if the date is "No Date" string
+                      if (movie.watchedDates[0] === 'No Date') {
+                        return false; // Exclude movies with "No Date"
+                      }
                       const watchDate = new Date(movie.watchedDates[0]);
                       const now = new Date();
                       const diffTime = Math.abs(now.getTime() - watchDate.getTime());
@@ -1284,7 +1504,9 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
           )}
           {/* Top right corner icon for saved */}
           <View style={styles.gridTopIcons}>
-            <Ionicons name="bookmark" size={16} color="#fff" />
+            <View style={styles.ratingIconContainer}>
+              <Ionicons name="bookmark" size={14} color="#fff" />
+            </View>
           </View>
         </TouchableOpacity>
         {/* Info underneath poster */}
@@ -1293,25 +1515,17 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
           <Text style={styles.gridDateText} numberOfLines={1} ellipsizeMode="tail">
             {item.title}
           </Text>
-          {/* Watch date under the title */}
+          {/* Save date under the title */}
           <Text style={styles.gridYearText}>
-            {item.watchedDates && item.watchedDates.length > 0 && item.watchedDates[0]
+            {item.dateAdded
               ? (() => {
-                  const d = new Date(String(item.watchedDates[0]));
+                  const d = new Date(String(item.dateAdded));
                   const mm = String(d.getMonth() + 1).padStart(2, '0');
                   const dd = String(d.getDate()).padStart(2, '0');
                   const yy = String(d.getFullYear()).slice(-2);
                   return `${mm}/${dd}/${yy}`;
                 })()
-              : item.dateAdded
-                ? (() => {
-                    const d = new Date(String(item.dateAdded));
-                    const mm = String(d.getMonth() + 1).padStart(2, '0');
-                    const dd = String(d.getDate()).padStart(2, '0');
-                    const yy = String(d.getFullYear()).slice(-2);
-                    return `${mm}/${dd}/${yy}`;
-                  })()
-                : 'No Date'}
+              : 'No Date'}
           </Text>
           {/* Tagged friend text (if you want to show, like watched grid) */}
           {item.taggedFriend && (
@@ -1327,10 +1541,27 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
     );
   };
 
+
+
   return (
     <View style={styles.container}>
-      {/* Header */}
-      <Header title="Library" showNotifications={false} />
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>Library</Text>
+        <View style={styles.headerButtons}>
+          {showBackButton && (
+            <TouchableOpacity 
+              style={styles.headerButton} 
+              onPress={onBack}
+              activeOpacity={0.7}
+            >
+              <Ionicons name="arrow-back" size={24} color="#fff" />
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+
+      
+
       
       {/* Search Bar */}
       <View style={styles.searchContainer}>
@@ -1359,7 +1590,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
       {/* Filter Tabs */}
       <View style={styles.filterTabsContainer}>
         <View style={styles.filterTabs}>
-          {['All', 'Saved', 'Watched', 'Reviews'].map(tab => (
+          {['All', 'Watched', 'Saved', 'Reviews'].map(tab => (
             <TouchableOpacity
               key={tab}
               style={[styles.filterTab, activeTab === tab && styles.filterTabActive]}
@@ -1394,6 +1625,8 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
       </View>
       
       
+
+
       {/* Content */}
       {activeTab === 'All' ? (
         <ScrollView 
@@ -1403,6 +1636,8 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
           onScroll={handleScroll}
           scrollEventThrottle={16}
         >
+
+          
           {renderAnalyticsDashboard()}
         </ScrollView>
       ) : (
@@ -1501,6 +1736,127 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
         </View>
       </Modal>
 
+      {/* Bulk Add Modal */}
+      <Modal
+        visible={bulkAddModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setBulkAddModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { maxHeight: '80%', width: '90%' }]}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
+              <Text style={styles.modalTitle}>Bulk Add Movies</Text>
+              <TouchableOpacity onPress={() => setBulkAddModalVisible(false)}>
+                <Ionicons name="close" size={24} color="#fff" />
+              </TouchableOpacity>
+            </View>
+
+            {/* Search Bar */}
+            <View style={styles.searchBar}>
+              <Ionicons name="search" size={20} color="#666" style={styles.searchIcon} />
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Search movies..."
+                placeholderTextColor="#666"
+                value={bulkSearchQuery}
+                onChangeText={(text) => {
+                  setBulkSearchQuery(text);
+                  handleBulkSearch(text);
+                }}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+            </View>
+
+            {/* Search Results */}
+            <ScrollView style={{ flex: 1, marginTop: 16 }}>
+              {isSearching ? (
+                <View style={{ alignItems: 'center', padding: 20 }}>
+                  <Text style={{ color: '#fff' }}>Searching...</Text>
+                </View>
+              ) : bulkSearchResults.length > 0 ? (
+                bulkSearchResults.map((movie) => {
+                  const isSelected = selectedMovies.some(m => m.id === movie.id);
+                  return (
+                    <TouchableOpacity
+                      key={movie.id}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        padding: 12,
+                        borderBottomWidth: 0.5,
+                        borderBottomColor: '#333',
+                        backgroundColor: isSelected ? '#333' : 'transparent',
+                      }}
+                      onPress={() => handleMovieSelect(movie)}
+                    >
+                      <Image source={{ uri: movie.poster }} style={{
+                        width: 50,
+                        height: 75,
+                        borderRadius: 6,
+                        marginRight: 12,
+                      }} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ color: '#fff', fontSize: 16, fontWeight: '600' }}>
+                          {movie.title}
+                        </Text>
+                        <Text style={{ color: '#888', fontSize: 14 }}>
+                          {movie.year}
+                        </Text>
+                      </View>
+                      <Ionicons 
+                        name={isSelected ? "checkmark-circle" : "ellipse-outline"} 
+                        size={24} 
+                        color={isSelected ? "#4ECDC4" : "#666"} 
+                      />
+                    </TouchableOpacity>
+                  );
+                })
+              ) : bulkSearchQuery.length > 0 ? (
+                <View style={{ alignItems: 'center', padding: 20 }}>
+                  <Text style={{ color: '#666' }}>No movies found</Text>
+                </View>
+              ) : (
+                <View style={{ alignItems: 'center', padding: 20 }}>
+                  <Text style={{ color: '#666' }}>Search for movies to add</Text>
+                </View>
+              )}
+            </ScrollView>
+
+            {/* Selected Movies Count */}
+            {selectedMovies.length > 0 && (
+              <View style={{ 
+                flexDirection: 'row', 
+                justifyContent: 'space-between', 
+                alignItems: 'center',
+                paddingTop: 16,
+                borderTopWidth: 0.5,
+                borderTopColor: '#333',
+                marginTop: 16
+              }}>
+                <Text style={{ color: '#fff', fontSize: 16 }}>
+                  {selectedMovies.length} movie{selectedMovies.length !== 1 ? 's' : ''} selected
+                </Text>
+                <TouchableOpacity
+                  style={{
+                    backgroundColor: '#4ECDC4',
+                    paddingHorizontal: 20,
+                    paddingVertical: 10,
+                    borderRadius: 6,
+                  }}
+                  onPress={handleBulkAddMovies}
+                >
+                  <Text style={{ color: '#000', fontSize: 16, fontWeight: '600' }}>
+                    Add {selectedMovies.length} Movie{selectedMovies.length !== 1 ? 's' : ''}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
+
     </View>
   );
 };
@@ -1510,6 +1866,34 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#000',
   },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingTop: 60,
+    paddingBottom: 16,
+    backgroundColor: '#000',
+  },
+  backButton: {
+    padding: 8,
+  },
+  headerTitle: {
+    fontSize: 22,
+    fontWeight: 'bold',
+    color: '#fff',
+    letterSpacing: -1,
+  },
+  headerButtons: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  headerButton: {
+    padding: 8,
+    marginRight: 8,
+  },
+
+
   searchContainer: {
     paddingHorizontal: 16,
     paddingVertical: 12,
@@ -1655,16 +2039,18 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   reviewText: {
-    color: '#888',
-    fontSize: 14,
-    fontWeight: '400',
+    color: '#ccc',
+    fontSize: 15,
+    lineHeight: 21,
+    fontFamily: 'monospace',
+    marginHorizontal: 0,
+    marginBottom: 10,
   },
   reviewDate: {
     color: '#888',
-    fontSize: 11,
-    textAlign: 'center',
-    alignSelf: 'center',
-    marginTop: 8,
+    fontSize: 12,
+    fontFamily: 'monospace',
+    marginBottom: 4,
   },
   emptyState: {
     flex: 1,
@@ -1988,10 +2374,18 @@ const styles = StyleSheet.create({
   },
   gridTopIcons: {
     position: 'absolute',
-    top: 8,
-    right: 8,
+    top: 6,
+    right: 6,
     flexDirection: 'row',
-    gap: 2,
+    gap: 4,
+  },
+  ratingIconContainer: {
+    backgroundColor: '#000000',
+    borderRadius: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 8,
+    borderWidth: 0.3,
+    borderColor: 'rgba(255, 255, 255, 0.3)',
   },
   gridTopIcon: {
     width: 20,
@@ -2637,9 +3031,9 @@ const styles = StyleSheet.create({
   },
   // Review Card Styles
   reviewCard: {
-    backgroundColor: '#111',
+    backgroundColor: '#000',
     borderRadius: 8,
-    padding: 16,
+    padding: 10,
     marginBottom: 8,
     marginLeft: 16,
     borderWidth: 0.5,
@@ -2661,6 +3055,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#333',
   },
+  reviewPosterWrapper: {
+    position: 'relative',
+  },
+  reviewPosterOverlay: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+  },
   reviewPosterRating: {
     position: 'absolute',
     top: 4,
@@ -2675,7 +3077,7 @@ const styles = StyleSheet.create({
   reviewMovieTitle: {
     color: '#fff',
     fontSize: 16,
-    fontWeight: '400',
+    fontWeight: 'bold',
     marginBottom: 2,
   },
   reviewTitleRow: {
@@ -2691,7 +3093,7 @@ const styles = StyleSheet.create({
   },
   reviewDeleteButton: {
     padding: 4,
-    marginBottom: 8,
+    marginRight: 8,
   },
   reviewRatingRow: {
     flexDirection: 'row',
@@ -2705,7 +3107,8 @@ const styles = StyleSheet.create({
   reviewContent: {
     color: '#ccc',
     fontSize: 15,
-    lineHeight: 18,
+    lineHeight: 21,
+    fontFamily: 'monospace',
     marginTop: 2,
   },
   gridReviewContainer: {
@@ -2772,6 +3175,50 @@ const styles = StyleSheet.create({
   gridTopLeftIcon: { position: 'absolute', top: 8, left: 8, zIndex: 2 },
   gridYearText: { color: '#888', fontSize: 12, fontWeight: '400', marginTop: -2 },
   reviewYear: { color: '#888', fontSize: 12, fontWeight: '400', marginBottom: 4 },
+  // New ProfileScreen-style review styles
+  reviewHeader: {
+    flexDirection: 'row',
+    marginBottom: 0,
+  },
+  reviewMovieYear: {
+    color: '#aaa',
+    fontWeight: 'normal',
+  },
+  reviewMovieGenres: {
+    color: '#888',
+    fontSize: 13,
+    marginTop: 2,
+  },
+  reviewMovieDirector: {
+    color: '#bbb',
+    fontSize: 14,
+    marginTop: 2,
+  },
+  reviewMovieRuntime: {
+    color: '#888',
+    fontSize: 13,
+    marginTop: 2,
+  },
+  reviewDivider: {
+    height: 0.5,
+    backgroundColor: '#222',
+    marginVertical: 12,
+  },
+  reviewTextContainer: {
+    marginHorizontal: 16,
+    marginTop: 8,
+  },
+  reviewDateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  reviewUsername: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: 'bold',
+    marginRight: 8,
+  },
 });
 
 export default LibraryScreen; 

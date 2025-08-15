@@ -25,6 +25,7 @@ import { mockMovieActivityPosts, mockUsers } from '../utils/mockData';
 import WatchedTVShowBottomSheet from '../components/WatchedTVShowBottomSheet';
 import SavedTVShowBottomSheet from '../components/SavedTVShowBottomSheet';
 import { ShareRecommendationSheet } from '../components/ShareRecommendationSheet';
+import { formatRuntime } from '../utils/runtimeUtils';
 
 const { width, height } = Dimensions.get('window');
 
@@ -213,6 +214,10 @@ const TVShowDetailsScreen: React.FC<TVShowDetailsScreenProps> = ({ route, onBack
       rating: details.reviewRating || 'liked',
       dateAdded: new Date().toISOString(),
       watchedWith: details.watchedWith,
+      movieDirector: tvShow?.creator || '',
+      movieRuntime: tvShow?.runtime || '',
+      movieGenre: Array.isArray(tvShow?.genre) ? tvShow.genre.join(', ') : '',
+      movieYear: tvShow?.year?.toString() || '',
     });
   };
 
@@ -360,12 +365,7 @@ const TVShowDetailsScreen: React.FC<TVShowDetailsScreenProps> = ({ route, onBack
     );
   }
 
-  const formatRuntime = (minutes: number | undefined) => {
-    if (!minutes) return 'N/A';
-    const hours = Math.floor(minutes / 60);
-    const mins = minutes % 60;
-    return `${hours}h ${mins}m`;
-  };
+
 
   const getRatingColor = (rating: 'loved' | 'liked' | 'disliked') => {
     switch (rating) {
@@ -586,7 +586,10 @@ const TVShowDetailsScreen: React.FC<TVShowDetailsScreenProps> = ({ route, onBack
                   movieTitle: tvShow.title, 
                   totalReviews: 24,
                   moviePoster: tvShow.poster || '',
-                  movieYear: tvShow.year?.toString() || ''
+                  movieYear: tvShow.year?.toString() || '',
+                  movieDirector: tvShow.creator || '',
+                  movieRuntime: tvShow.runtime || '',
+                  movieGenre: Array.isArray(tvShow.genre) ? tvShow.genre.join(', ') : ''
                 })}
               >
                 <Ionicons 
@@ -780,7 +783,7 @@ const TVShowDetailsScreen: React.FC<TVShowDetailsScreenProps> = ({ route, onBack
                                       {episode.episodeNumber}. {episode.name}
                                     </Text>
                                     <Text style={styles.episodeMeta}>
-                                      {episode.runtime ? `${episode.runtime}m` : 'N/A'} • {episode.airDate ? formatDate(episode.airDate) : 'N/A'}
+                                      {episode.runtime ? formatRuntime(episode.runtime) : 'N/A'} • {episode.airDate ? formatDate(episode.airDate) : 'N/A'}
                                     </Text>
                                     {episode.overview && (
                                       <Text style={styles.episodeOverview}>

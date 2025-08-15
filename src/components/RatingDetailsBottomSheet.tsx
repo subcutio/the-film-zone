@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState, useEffect } from 'react';
 import { 
   View, 
   Text, 
@@ -119,6 +119,16 @@ export const WatchedBottomSheet: React.FC<WatchedBottomSheetProps> = ({
 
   const scrollViewRef = useRef<ScrollView>(null);
   const reviewInputRef = useRef<any>(null);
+
+  // Reset scroll position when modal becomes visible
+  useEffect(() => {
+    if (isVisible && scrollViewRef.current) {
+      // Small delay to ensure the modal is fully rendered
+      setTimeout(() => {
+        scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+      }, 100);
+    }
+  }, [isVisible]);
 
   // Mock data for previously rated movies (in real app, this would come from user's rating history)
   const previouslyRatedMovies = [
@@ -300,28 +310,32 @@ export const WatchedBottomSheet: React.FC<WatchedBottomSheetProps> = ({
     // Ensure we have a watchedWith value
     const finalWatchedWith = watchedWith || 'alone';
     
-    console.log('Bottom sheet - original watchedWith:', watchedWith);
-    console.log('Bottom sheet - final watchedWith:', finalWatchedWith);
-    console.log('Bottom sheet - wouldRecommend:', wouldRecommend);
-    console.log('Bottom sheet - recommendations:', recommendations);
+    console.log('Bottom sheet - handleSave called');
+    console.log('Bottom sheet - recommendations value:', recommendations);
     console.log('Bottom sheet - recommendations length:', recommendations.length);
+    console.log('Bottom sheet - recommendations trimmed:', recommendations.trim());
+    console.log('Bottom sheet - recommendations trimmed length:', recommendations.trim().length);
     
     const details: RatingDetails = {
       watchedWith: finalWatchedWith,
-      ...(noDateSelected ? {} : { watchDate }),
+      ...(hasSelectedDate ? { watchDate } : {}),
       recommendations,
       taggedFriend: finalWatchedWith === 'tag' ? taggedFriend : '',
       selectedLists,
       reviewRating: selectedRating || reviewRating || undefined,
       ...(wouldRecommend !== undefined ? { wouldRecommend } : {}),
     };
-    
-    console.log('Bottom sheet - saving details:', details);
 
-    if (mode === 'review' && !reviewPosted) {
+    // Always call onSave for rating mode
+    if (mode === 'rating') {
+      console.log('Bottom sheet - Calling onSave for rating mode');
+      onSave(details);
+    } else if (mode === 'review' && !reviewPosted) {
+      console.log('Bottom sheet - Setting reviewPosted to true');
       setReviewPosted(true);
       // Don't close yet, show follow-up options
     } else {
+      console.log('Bottom sheet - Calling onSave for other mode');
       onSave(details);
     }
   };
@@ -454,9 +468,11 @@ export const WatchedBottomSheet: React.FC<WatchedBottomSheetProps> = ({
                         setNoDateSelected(false);
                         setHasSelectedDate(true);
                         setWatchDate(new Date());
+                        console.log('Bottom sheet - No Date button: switching to date mode');
                       } else {
                         setNoDateSelected(true);
                         setHasSelectedDate(false);
+                        console.log('Bottom sheet - No Date button: switching to no date mode');
                       }
                     }}
                   >
@@ -704,6 +720,7 @@ export const WatchedBottomSheet: React.FC<WatchedBottomSheetProps> = ({
                 value={recommendations}
                 onChangeText={(text) => {
                   console.log('Text input changed:', text);
+                  console.log('Text length:', text.length);
                   setRecommendations(text);
                 }}
                 multiline

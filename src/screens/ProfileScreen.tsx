@@ -9,17 +9,30 @@ import {
   Dimensions, 
   FlatList,
   Alert,
-  Modal
+  Modal,
+  Linking
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Header } from '../components/Header';
-import { useLibrary, Review } from '../context/LibraryContext';
+import { useLibrary, Review, Movie as LibraryMovie } from '../context/LibraryContext';
+import { ProfilePictureEditor } from '../components/ProfilePictureEditor';
+import { useProfile } from '../context/ProfileContext';
+import { useUserProfile } from '../context/UserProfileContext';
+import { useFollow } from '../context/FollowContext';
 import { Movie } from '../types';
 import { getTopRatedMovies } from '../services/tmdbApi';
 import { useNavigation } from '@react-navigation/native';
+import { formatRuntime, runtimeToMinutes } from '../utils/runtimeUtils';
+import { 
+  isViewingOwnProfile, 
+  getDisplayUser, 
+  getUserDatabaseId, 
+  logUserIdentification,
+  fetchCompleteUserData
+} from '../utils/userUtils';
+
 
 interface ProfileScreenProps {
-  onPressMovie?: (movie: Movie) => void;
+  onPressMovie?: (movie: any) => void;
   onOpenGenres?: () => void;
   onOpenDirectors?: () => void;
   onOpenDecades?: () => void;
@@ -28,6 +41,11 @@ interface ProfileScreenProps {
   onOpenFriendLeaderboard?: () => void;
   onOpenRatingDistribution?: () => void;
   onOpenWatchStats?: () => void;
+  onOpenFollowersFollowing?: (tab: 'followers' | 'following') => void;
+  onOpenSettings?: () => void;
+  onBack?: () => void;
+  showBackButton?: boolean;
+  selectedUser?: any; // User data when viewing another user's profile
 }
 
 const { width } = Dimensions.get('window');
@@ -41,18 +59,37 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onOpenLeaderboard,
   onOpenFriendLeaderboard,
   onOpenRatingDistribution,
-  onOpenWatchStats
+  onOpenWatchStats,
+  onOpenFollowersFollowing,
+  onOpenSettings,
+  onBack,
+  showBackButton = false,
+  selectedUser
 }) => {
+  const [showAllWatchesModal, setShowAllWatchesModal] = useState(false);
+  const [showAllSavesModal, setShowAllSavesModal] = useState(false);
+  const [showProfilePictureEditor, setShowProfilePictureEditor] = useState(false);
+    const { profilePictureUri, setProfilePictureUri } = useProfile();
+  const { userProfile } = useUserProfile();
+  const { followUser, unfollowUser, isFollowing, followingCount, followersCount, getOtherUserFollowersCount, otherUsersFollowers } = useFollow();
+  
   const navigation = useNavigation();
-  const { library, reviews } = useLibrary();
+  const { library, reviews, getUserLibrary, addReview } = useLibrary();
+  
+
+  
+
+  
+
+  
+
   const [activeTab, setActiveTab] = useState<'overview' | 'activity' | 'stats'>('overview');
   const [showTopMoviesModal, setShowTopMoviesModal] = useState(false);
   const [showTopYearModal, setShowTopYearModal] = useState(false);
   const [selectedTopMovies, setSelectedTopMovies] = useState<'allTime' | 'thisYear'>('allTime');
   const [tmdbTopMovies, setTmdbTopMovies] = useState<Movie[]>([]);
   const [loadingTmdbMovies, setLoadingTmdbMovies] = useState(false);
-
-
+  const [showOptionsModal, setShowOptionsModal] = useState(false);
 
   // Fetch TMDB top movies
   useEffect(() => {
@@ -73,37 +110,147 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
     fetchTmdbTopMovies();
   }, []);
 
-  // Mock user data
-  const user = {
-    username: '@christiandwarica',
-    displayName: 'Christian Dwarica',
-    bio: 'Film enthusiast and movie tracker. Always on the hunt for the next great story.',
-    avatar: 'https://randomuser.me/api/portraits/women/44.jpg', // Changed profile picture again
-    followers: 1247,
-    following: 892,
-    joinDate: 'January 2024',
-    location: 'San Francisco, CA'
-  };
+  // State for other user's library data
+  const [otherUserLibrary, setOtherUserLibrary] = useState<{ watchedMovies: LibraryMovie[], savedMovies: LibraryMovie[], reviews: Review[] } | null>(null);
+  const [otherUserLoading, setOtherUserLoading] = useState(false);
+  
+  // State for complete user data when viewing another user's profile
+  const [completeUserData, setCompleteUserData] = useState<any>(null);
+  const [completeUserLoading, setCompleteUserLoading] = useState(false);
 
-  // Get watched movies
-  const watchedMovies = library.filter(movie => movie.isWatched);
-  const savedMovies = library.filter(movie => !movie.isWatched);
+  // Use utility functions for clear user identification
+  const viewingOwnProfile = isViewingOwnProfile(selectedUser, userProfile);
+  
+  // Log user identification for debugging
+  logUserIdentification('ProfileScreen', selectedUser, userProfile);
+  
+  // Use complete user data when viewing another user's profile
+  const displayUser = viewingOwnProfile ? userProfile : (completeUserData || selectedUser || userProfile);
+  
+  // Debug follower counts
+  if (selectedUser) {
+    const userId = getUserDatabaseId(displayUser);
+    console.log('🔍 Follower Count Debug:', {
+      userId,
+      otherUsersFollowers: otherUsersFollowers[userId || ''],
+      displayUserFollowersCount: displayUser.followersCount,
+      finalCount: otherUsersFollowers[userId || ''] || displayUser.followersCount || 0
+    });
+  }
+  
+  // Handle loading state
+  if (!displayUser) {
+    return (
+      <View style={styles.container}>
+        <View style={styles.header}>
+          <Text style={styles.headerTitle}>Profile</Text>
+        </View>
+        <View style={styles.loadingContainer}>
+          <Text style={styles.loadingText}>Loading profile...</Text>
+        </View>
+      </View>
+    );
+  }
+
+  // Fetch complete user data and library when viewing another user's profile
+  useEffect(() => {
+    const fetchOtherUserData = async () => {
+      if (selectedUser && !viewingOwnProfile) {
+        const userId = getUserDatabaseId(selectedUser);
+        if (userId) {
+          setOtherUserLoading(true);
+          setCompleteUserLoading(true);
+          try {
+            // Fetch complete user data (including social links, bio, etc.)
+            const completeData = await fetchCompleteUserData(userId);
+            setCompleteUserData(completeData);
+            
+            // Fetch user's library data
+            const userLibrary = await getUserLibrary(userId);
+            setOtherUserLibrary(userLibrary);
+          } catch (error) {
+            console.error('Error fetching other user data:', error);
+            setOtherUserLibrary({ watchedMovies: [], savedMovies: [], reviews: [] });
+          } finally {
+            setOtherUserLoading(false);
+            setCompleteUserLoading(false);
+          }
+        }
+      }
+    };
+
+    fetchOtherUserData();
+  }, [selectedUser, viewingOwnProfile, getUserLibrary]);
+
+  // Show loading state when fetching other user's data
+  if (selectedUser && !viewingOwnProfile && otherUserLoading) {
+    return (
+      <View style={styles.container}>
+        <View style={styles.header}>
+          <TouchableOpacity style={styles.backButton} onPress={onBack}>
+            <Ionicons name="arrow-back" size={24} color="#fff" />
+          </TouchableOpacity>
+          <Text style={styles.headerTitle}>{displayUser?.displayName || displayUser?.username}</Text>
+          <View style={{ width: 40 }} />
+        </View>
+        <View style={styles.loadingContainer}>
+          <Text style={styles.loadingText}>Loading profile...</Text>
+        </View>
+      </View>
+    );
+  }
+
+  // Get watched movies - show library data for current user or when viewing own profile, sorted by most recently added
+  const watchedMovies = (selectedUser && !viewingOwnProfile) 
+    ? (otherUserLibrary?.watchedMovies || []).sort((a, b) => {
+        // Use dateAdded for sorting, fallback to current date if missing
+        const dateA = a.dateAdded ? new Date(a.dateAdded).getTime() : new Date().getTime();
+        const dateB = b.dateAdded ? new Date(b.dateAdded).getTime() : new Date().getTime();
+        return dateB - dateA;
+      })
+    : library.filter((movie: LibraryMovie) => movie.isWatched).sort((a, b) => {
+        // Use dateAdded for sorting, fallback to current date if missing
+        const dateA = a.dateAdded ? new Date(a.dateAdded).getTime() : new Date().getTime();
+        const dateB = b.dateAdded ? new Date(b.dateAdded).getTime() : new Date().getTime();
+        return dateB - dateA;
+      });
+  
+  const savedMovies = (selectedUser && !viewingOwnProfile) 
+    ? (otherUserLibrary?.savedMovies || []).sort((a, b) => {
+        // Use dateAdded for sorting, fallback to current date if missing
+        const dateA = a.dateAdded ? new Date(a.dateAdded).getTime() : new Date().getTime();
+        const dateB = b.dateAdded ? new Date(b.dateAdded).getTime() : new Date().getTime();
+        return dateB - dateA;
+      })
+    : library.filter((movie: LibraryMovie) => !movie.isWatched).sort((a, b) => {
+        // Use dateAdded for sorting, fallback to current date if missing
+        const dateA = a.dateAdded ? new Date(a.dateAdded).getTime() : new Date().getTime();
+        const dateB = b.dateAdded ? new Date(b.dateAdded).getTime() : new Date().getTime();
+        return dateB - dateA;
+      });
+
+    // Get reviews - show reviews for current user or when viewing own profile
+  const reviewsToShow = (selectedUser && !viewingOwnProfile)
+    ? (otherUserLibrary?.reviews || [])
+    : reviews;
+
+
 
   // Calculate top movies of all time (loved movies)
   const topMoviesAllTime = watchedMovies
-    .filter(movie => movie.rating === 'loved')
+    .filter((movie: LibraryMovie) => movie.rating === 'loved')
     .sort((a, b) => new Date(b.dateAdded).getTime() - new Date(a.dateAdded).getTime())
     .slice(0, 10);
 
   // Calculate top movies of 2025 (loved movies from this year)
   const currentYear = new Date().getFullYear();
   const topMoviesThisYear = watchedMovies
-    .filter(movie => movie.rating === 'loved' && movie.year === currentYear)
+    .filter((movie: LibraryMovie) => movie.rating === 'loved' && movie.year === currentYear)
     .sort((a, b) => new Date(b.dateAdded).getTime() - new Date(a.dateAdded).getTime())
     .slice(0, 10);
 
-  // Get recent activity
-  const recentActivity = [
+  // Get recent activity - show activity for current user or when viewing own profile
+  const recentActivity = (selectedUser && !isViewingOwnProfile) ? [] : [
     ...watchedMovies.slice(0, 5).map(movie => ({
       type: 'watched' as const,
       movie,
@@ -116,7 +263,7 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
       date: movie.dateAdded,
       action: 'saved'
     })),
-    ...reviews.slice(0, 3).map(review => ({
+    ...reviewsToShow.slice(0, 3).map(review => ({
       type: 'review' as const,
       review,
       date: review.dateAdded,
@@ -125,55 +272,85 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
   ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
    .slice(0, 8);
 
-  // Calculate stats
-  const totalWatched = watchedMovies?.length || 0;
-  const totalSaved = savedMovies?.length || 0;
-  const totalReviews = reviews?.length || 0;
-  const averageRating = (watchedMovies?.length || 0) > 0 
+  // Calculate stats - show stats for current user or when viewing own profile
+  const totalWatched = (selectedUser && !isViewingOwnProfile) ? 0 : watchedMovies?.length || 0;
+  const totalSaved = (selectedUser && !isViewingOwnProfile) ? 0 : savedMovies?.length || 0;
+  const totalReviews = reviewsToShow?.length || 0;
+  const averageRating = (selectedUser && !isViewingOwnProfile) ? 0 : ((watchedMovies?.length || 0) > 0 
     ? watchedMovies.reduce((sum, movie) => {
         const ratingValue = movie.rating === 'loved' ? 3 : movie.rating === 'liked' ? 2 : 1;
         return sum + ratingValue;
       }, 0) / (watchedMovies?.length || 1)
-    : 0;
+    : 0);
 
-  // Movies watched this month
+  // Movies watched this month - show for current user or when viewing own profile
   const now = new Date();
-  const thisMonthCount = watchedMovies.filter(movie => {
-    const date = new Date(movie.dateAdded);
-    return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth();
+  const thisMonthCount = (selectedUser && !isViewingOwnProfile) ? 0 : watchedMovies.filter(movie => {
+    // Use the actual watch date from watchedDates array, fallback to dateAdded if no watch date
+    let watchDate: Date;
+    if (movie.watchedDates && movie.watchedDates.length > 0 && movie.watchedDates[0]) {
+      // Check if the date is "No Date" string
+      if (movie.watchedDates[0] === 'No Date') {
+        return false; // Don't count movies with "No Date" in this month's stats
+      }
+      watchDate = new Date(movie.watchedDates[0]);
+    } else {
+      watchDate = new Date(movie.dateAdded);
+    }
+    return watchDate.getFullYear() === now.getFullYear() && watchDate.getMonth() === now.getMonth();
   }).length;
 
-  // Genre analysis
+  // Genre analysis - show for current user or when viewing own profile
   const genreCounts: { [key: string]: number } = {};
-  watchedMovies?.forEach(movie => {
-    if (movie.genre) {
-      const genres = movie.genre.split(', ');
-      genres.forEach(genre => {
-        genreCounts[genre] = (genreCounts[genre] || 0) + 1;
-      });
-    }
-  });
+  if (!selectedUser || viewingOwnProfile) {
+    watchedMovies?.forEach(movie => {
+      if (movie.genre) {
+        const genres = movie.genre.split(', ');
+        genres.forEach(genre => {
+          genreCounts[genre] = (genreCounts[genre] || 0) + 1;
+        });
+      }
+    });
+  }
   const topGenres = Object.entries(genreCounts)
     .sort(([,a], [,b]) => b - a)
     .slice(0, 3);
 
-  // Get recently reviewed movies
-  const recentlyReviewedMovies = reviews
+  // Get recently reviewed movies - only for current user
+  const recentlyReviewedMovies = (selectedUser && !viewingOwnProfile) ? [] : (reviewsToShow
     ?.slice(0, 5)
     .map(review => {
       const movie = watchedMovies?.find(m => m.id === review.movieId);
       return movie;
     })
-    .filter(Boolean);
+    .filter(Boolean) || []);
 
-  // Calculate interesting stats
+  // Calculate interesting stats - only for current user
   const calculateInterestingStats = () => {
+    if (selectedUser) {
+      return {
+        watchedThisWeek: 0,
+        topGenre: 'None',
+        mostActiveDay: 'None'
+      };
+    }
+    
     const now = new Date();
     const oneWeekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
     
     // Movies watched this week
     const watchedThisWeek = watchedMovies?.filter(movie => {
-      const watchDate = new Date(movie.dateAdded);
+      // Use the actual watch date from watchedDates array, fallback to dateAdded if no watch date
+      let watchDate: Date;
+      if (movie.watchedDates && movie.watchedDates.length > 0 && movie.watchedDates[0]) {
+        // Check if the date is "No Date" string
+        if (movie.watchedDates[0] === 'No Date') {
+          return false; // Don't count movies with "No Date" in this week's stats
+        }
+        watchDate = new Date(movie.watchedDates[0]);
+      } else {
+        watchDate = new Date(movie.dateAdded);
+      }
       return watchDate >= oneWeekAgo;
     }).length || 0;
 
@@ -191,7 +368,17 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
     // Most active day (day of week with most watches)
     const dayCounts = [0, 0, 0, 0, 0, 0, 0]; // Sun, Mon, Tue, Wed, Thu, Fri, Sat
     watchedMovies?.forEach(movie => {
-      const watchDate = new Date(movie.dateAdded);
+      // Use the actual watch date from watchedDates array, fallback to dateAdded if no watch date
+      let watchDate: Date;
+      if (movie.watchedDates && movie.watchedDates.length > 0 && movie.watchedDates[0]) {
+        // Check if the date is "No Date" string
+        if (movie.watchedDates[0] === 'No Date') {
+          return; // Skip movies with "No Date" for day of week calculations
+        }
+        watchDate = new Date(movie.watchedDates[0]);
+      } else {
+        watchDate = new Date(movie.dateAdded);
+      }
       dayCounts[watchDate.getDay()]++;
     });
     const mostActiveDayIndex = dayCounts.indexOf(Math.max(...dayCounts));
@@ -207,13 +394,37 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   const interestingStats = calculateInterestingStats();
 
-  // Recent Activity logic for Block 1
-  const mostRecentMovie = watchedMovies && watchedMovies.length > 0
-    ? watchedMovies.reduce((latest, movie) => new Date(movie.dateAdded) > new Date(latest.dateAdded) ? movie : latest, watchedMovies[0])
-    : null;
+  // Recent Activity logic for Block 1 - only for current user
+  const mostRecentMovie = (selectedUser && !viewingOwnProfile) ? null : (watchedMovies && watchedMovies.length > 0
+    ? watchedMovies.reduce((latest, movie) => {
+        // Use the actual watch date from watchedDates array, fallback to dateAdded if no watch date
+        let latestWatchDate: Date;
+        let movieWatchDate: Date;
+        
+        if (latest.watchedDates && latest.watchedDates.length > 0 && latest.watchedDates[0] && latest.watchedDates[0] !== 'No Date') {
+          latestWatchDate = new Date(latest.watchedDates[0]);
+        } else {
+          latestWatchDate = new Date(latest.dateAdded);
+        }
+        
+        if (movie.watchedDates && movie.watchedDates.length > 0 && movie.watchedDates[0] && movie.watchedDates[0] !== 'No Date') {
+          movieWatchDate = new Date(movie.watchedDates[0]);
+        } else {
+          movieWatchDate = new Date(movie.dateAdded);
+        }
+        
+        return movieWatchDate > latestWatchDate ? movie : latest;
+      }, watchedMovies[0])
+    : null);
   const getRecentActivityText = () => {
     if (!mostRecentMovie) return '--';
-    const date = new Date(mostRecentMovie.dateAdded);
+    // Use the actual watch date from watchedDates array, fallback to dateAdded if no watch date
+    let date: Date;
+    if (mostRecentMovie.watchedDates && mostRecentMovie.watchedDates.length > 0 && mostRecentMovie.watchedDates[0] && mostRecentMovie.watchedDates[0] !== 'No Date') {
+      date = new Date(mostRecentMovie.watchedDates[0]);
+    } else {
+      date = new Date(mostRecentMovie.dateAdded);
+    }
     const now = new Date();
     const diffTime = Math.abs(now.getTime() - date.getTime());
     const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
@@ -223,11 +434,20 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
     return date.toLocaleDateString();
   };
 
-  // Longest Streak logic for Block 2
+  // Longest Streak logic for Block 2 - only for current user
   function getLongestStreak() {
-    if (!watchedMovies || watchedMovies.length === 0) return 0;
+    if (selectedUser || !watchedMovies || watchedMovies.length === 0) return 0;
     // Get all unique watched dates as YYYY-MM-DD
-    const dates = Array.from(new Set(watchedMovies.map(m => new Date(m.dateAdded).toISOString().slice(0, 10)))).sort();
+    const dates = Array.from(new Set(watchedMovies.map(m => {
+      // Use the actual watch date from watchedDates array, fallback to dateAdded if no watch date
+      let watchDate: Date;
+      if (m.watchedDates && m.watchedDates.length > 0 && m.watchedDates[0] && m.watchedDates[0] !== 'No Date') {
+        watchDate = new Date(m.watchedDates[0]);
+      } else {
+        watchDate = new Date(m.dateAdded);
+      }
+      return watchDate.toISOString().slice(0, 10);
+    }))).sort();
     let longest = 1;
     let current = 1;
     for (let i = 1; i < dates.length; i++) {
@@ -248,14 +468,15 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
   // Top Genre logic for Block 3
   const topGenre = topGenres.length > 0 ? topGenres[0][0] : '--';
 
-  // Top Year logic for Block 1
+  // Top Year logic for Block 1 - only for current user
   const yearCounts: { [key: string]: number } = {};
-  watchedMovies.forEach(movie => {
-    const year = movie.year?.toString();
-    if (year) yearCounts[year] = (yearCounts[year] || 0) + 1;
-  });
+  if (!selectedUser) {
+    watchedMovies.forEach(movie => {
+      const year = movie.year?.toString();
+      if (year) yearCounts[year] = (yearCounts[year] || 0) + 1;
+    });
+  }
   const topYear = Object.entries(yearCounts).sort(([,a],[,b]) => b-a)[0]?.[0] || '--';
-
 
   const handleMoviePress = (movie: any) => {
     if (onPressMovie) {
@@ -264,13 +485,52 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
         title: movie.title,
         year: parseInt(movie.year) || 0,
         poster: movie.poster,
-        rating: 0,
+        rating: movie.rating === 'loved' ? 3 : movie.rating === 'liked' ? 2 : movie.rating === 'disliked' ? 1 : 0,
         genre: movie.genre ? movie.genre.split(', ') : [],
         director: movie.director,
         runtime: movie.runtime || '',
       };
       onPressMovie(convertedMovie);
     }
+  };
+
+  const handleProfilePictureSelected = async (uri: string) => {
+    try {
+      await setProfilePictureUri(uri);
+    } catch (error) {
+      console.error('Error setting profile picture:', error);
+    }
+  };
+
+  // Social media click handlers
+  const handleSocialMediaClick = async (platform: 'twitter' | 'instagram', username: string) => {
+    try {
+      let url = '';
+      if (platform === 'twitter') {
+        url = `https://twitter.com/${username}`;
+      } else if (platform === 'instagram') {
+        url = `https://instagram.com/${username}`;
+      }
+      
+      const supported = await Linking.canOpenURL(url);
+      if (supported) {
+        await Linking.openURL(url);
+      } else {
+        // Fallback to web browser
+        await Linking.openURL(url);
+      }
+    } catch (error) {
+      console.error('Error opening social media:', error);
+      Alert.alert('Error', 'Could not open social media app');
+    }
+  };
+
+  const formatReviewDate = (dateString: string) => {
+    const date = new Date(dateString);
+    const month = (date.getMonth() + 1).toString().padStart(2, '0');
+    const day = date.getDate().toString().padStart(2, '0');
+    const year = date.getFullYear().toString().slice(-2);
+    return `${month}/${day}/${year}`;
   };
 
   const renderTopMoviesModal = () => (
@@ -307,6 +567,8 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 source={{ uri: item.poster }} 
                 style={styles.modalMoviePoster}
                 resizeMode="cover"
+                onError={(error) => console.log('ProfileScreen Debug - Poster load error for', item.title, ':', error.nativeEvent.error)}
+                onLoad={() => console.log('ProfileScreen Debug - Poster loaded successfully for', item.title, ':', item.poster)}
               />
               <View style={styles.modalMovieInfo}>
                 <Text style={styles.modalMovieTitle}>{item.title}</Text>
@@ -319,6 +581,84 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
           showsVerticalScrollIndicator={false}
         />
       </View>
+    </Modal>
+  );
+
+  const renderOptionsModal = () => (
+    <Modal
+      visible={showOptionsModal}
+      animationType="slide"
+      transparent={true}
+    >
+      <TouchableOpacity 
+        style={styles.optionsModalOverlay}
+        activeOpacity={1}
+        onPress={() => setShowOptionsModal(false)}
+      >
+        <View style={styles.optionsModalContainer}>
+          <TouchableOpacity 
+            style={styles.optionsItem}
+            onPress={() => {
+              console.log('Restrict user:', selectedUser?.username);
+              setShowOptionsModal(false);
+            }}
+          >
+            <Ionicons name="shield-outline" size={20} color="#fff" />
+            <Text style={styles.optionsText}>Restrict</Text>
+          </TouchableOpacity>
+          
+          <TouchableOpacity 
+            style={styles.optionsItem}
+            onPress={() => {
+              console.log('Block user:', selectedUser?.username);
+              setShowOptionsModal(false);
+            }}
+          >
+            <Ionicons name="ban-outline" size={20} color="#fff" />
+            <Text style={styles.optionsText}>Block</Text>
+          </TouchableOpacity>
+          
+          <TouchableOpacity 
+            style={styles.optionsItem}
+            onPress={() => {
+              console.log('Report user:', selectedUser?.username);
+              setShowOptionsModal(false);
+            }}
+          >
+            <Ionicons name="flag-outline" size={20} color="#fff" />
+            <Text style={styles.optionsText}>Report</Text>
+          </TouchableOpacity>
+          
+          <TouchableOpacity 
+            style={styles.optionsItem}
+            onPress={() => {
+              console.log('Share profile:', selectedUser?.username);
+              setShowOptionsModal(false);
+            }}
+          >
+            <Ionicons name="share-outline" size={20} color="#fff" />
+            <Text style={styles.optionsText}>Share Profile</Text>
+          </TouchableOpacity>
+          
+          <TouchableOpacity 
+            style={styles.optionsItem}
+            onPress={() => {
+              console.log('QR Code for:', selectedUser?.username);
+              setShowOptionsModal(false);
+            }}
+          >
+            <Ionicons name="qr-code-outline" size={20} color="#fff" />
+            <Text style={styles.optionsText}>QR Code</Text>
+          </TouchableOpacity>
+          
+          <TouchableOpacity 
+            style={styles.cancelButton}
+            onPress={() => setShowOptionsModal(false)}
+          >
+            <Text style={styles.cancelButtonText}>Cancel</Text>
+          </TouchableOpacity>
+        </View>
+      </TouchableOpacity>
     </Modal>
   );
 
@@ -386,217 +726,280 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
     );
   };
 
-  const renderOverviewTab = () => (
-    <View style={styles.tabContent}>
-      {/* Profile Stats */}
-      <View style={styles.profileStats}>
-        <View style={styles.statItem}>
-          <Text style={styles.statNumber}>{totalWatched}</Text>
-          <Text style={styles.statLabel}>Watched</Text>
-        </View>
-        <View style={styles.statItem}>
-          <Text style={styles.statNumber}>{totalSaved}</Text>
-          <Text style={styles.statLabel}>Saved</Text>
-        </View>
-        <View style={styles.statItem}>
-          <Text style={styles.statNumber}>{totalReviews}</Text>
-          <Text style={styles.statLabel}>Reviews</Text>
-        </View>
-      </View>
+  const renderOverviewTab = () => {
+    // Get 3 most recent watched movies
+    const recentWatched = watchedMovies
+      .sort((a, b) => new Date(b.dateAdded).getTime() - new Date(a.dateAdded).getTime())
+      .slice(0, 3);
 
-      {/* Favorite Films Banner */}
-      <View style={styles.section}>
+    // Get 3 most recent saved movies
+    const recentSaved = savedMovies
+      .sort((a, b) => new Date(b.dateAdded).getTime() - new Date(a.dateAdded).getTime())
+      .slice(0, 3);
+
+
+
+    return (
+      <View style={styles.tabContent}>
+        {/* Watched Section */}
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Favorite Films</Text>
+          <Text style={styles.sectionTitle}>WATCHED</Text>
         </View>
-                    {(watchedMovies?.length || 0) > 0 ? (
-          <ScrollView 
-            horizontal 
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.favoriteFilmsContainer}
-          >
-            {(topMoviesAllTime.length > 0 ? topMoviesAllTime : watchedMovies.slice(0, 5)).map((movie, index) => (
+        <View style={styles.recentsList}>
+          {recentWatched.map((movie, index) => (
               <TouchableOpacity 
                 key={movie.id} 
-                style={styles.favoriteFilmItem}
+              style={styles.overviewItem}
                 onPress={() => handleMoviePress(movie)}
-                activeOpacity={0.7}
               >
                 <Image 
                   source={{ uri: movie.poster }} 
-                  style={styles.favoriteFilmPoster}
+                style={styles.moviePoster}
                   resizeMode="cover"
                 />
-                <View style={styles.favoriteFilmOverlay}>
-                  <Text style={styles.favoriteFilmRank}>#{index + 1}</Text>
-                </View>
+              <View style={styles.movieInfo}>
+                <Text style={styles.movieTitle}>{movie.title}</Text>
+                <Text style={styles.movieYear}>
+                  {(() => {
+                    // Use the actual watch date from watchedDates array, show "No Date" if no watch date
+                    if (movie.watchedDates && movie.watchedDates.length > 0 && movie.watchedDates[0] && movie.watchedDates[0] !== 'No Date') {
+                      const date = new Date(movie.watchedDates[0]);
+                      const month = (date.getMonth() + 1).toString().padStart(2, '0');
+                      const day = date.getDate().toString().padStart(2, '0');
+                      const year = date.getFullYear().toString().slice(-2);
+                      return `${month}/${day}/${year}`;
+                    } else {
+                      return 'No Date';
+                    }
+                  })()}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color="#666" />
               </TouchableOpacity>
             ))}
-          </ScrollView>
-        ) : (
-          <View style={styles.emptyState}>
-            <Text style={styles.emptyStateText}>No movies watched yet</Text>
-            <Text style={styles.emptyStateSubtext}>Start watching movies to see your favorites here</Text>
-          </View>
+          {recentWatched.length === 0 && (
+            <Text style={styles.emptyText}>No movies watched yet</Text>
         )}
       </View>
 
-      {/* Top Movies Section */}
-      <View style={styles.section}>
+        {/* Saved Section */}
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Top Movies</Text>
+          <Text style={styles.sectionTitle}>SAVED</Text>
         </View>
-        
-        <View style={styles.topMoviesContainer}>
+        <View style={styles.recentsList}>
+          {recentSaved.map((movie, index) => (
           <TouchableOpacity 
-            style={styles.topMoviesCard}
-            onPress={() => {
-              setSelectedTopMovies('allTime');
-              setShowTopMoviesModal(true);
-            }}
-          >
-            <View style={styles.topMoviesCardHeader}>
-              <Ionicons name="trophy" size={20} color="#FFD700" />
-              <Text style={styles.topMoviesCardTitle}>All Time</Text>
-            </View>
-            <Text style={styles.topMoviesCardCount}>{topMoviesAllTime.length}</Text>
-            <Text style={styles.topMoviesCardSubtitle}>Loved Movies</Text>
+              key={movie.id} 
+              style={styles.overviewItem}
+              onPress={() => handleMoviePress(movie)}
+            >
+              <Image 
+                source={{ uri: movie.poster }} 
+                style={styles.moviePoster}
+                resizeMode="cover"
+              />
+              <View style={styles.movieInfo}>
+                <Text style={styles.movieTitle}>{movie.title}</Text>
+                <Text style={styles.movieYear}>
+                  {(() => {
+                    // Use the actual save date from dateAdded
+                    if (movie.dateAdded) {
+                      const date = new Date(movie.dateAdded);
+                      const month = (date.getMonth() + 1).toString().padStart(2, '0');
+                      const day = date.getDate().toString().padStart(2, '0');
+                      const year = date.getFullYear().toString().slice(-2);
+                      return `${month}/${day}/${year}`;
+                    } else {
+                      return 'No Date';
+                    }
+                  })()}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color="#666" />
           </TouchableOpacity>
-
-          <TouchableOpacity 
-            style={styles.topMoviesCard}
-            onPress={() => {
-              setSelectedTopMovies('thisYear');
-              setShowTopMoviesModal(true);
-            }}
-          >
-            <View style={styles.topMoviesCardHeader}>
-              <Ionicons name="calendar" size={20} color="#FF6B6B" />
-              <Text style={styles.topMoviesCardTitle}>{currentYear}</Text>
-            </View>
-            <Text style={styles.topMoviesCardCount}>{topMoviesThisYear.length}</Text>
-            <Text style={styles.topMoviesCardSubtitle}>Loved Movies</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      {/* Top Genres */}
-      <View style={styles.section}>
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Top Genres</Text>
-        </View>
-        <View style={styles.genresContainer}>
-          {topGenres.map(([genre, count], index) => (
-            <View key={genre} style={styles.genreItem}>
-              <Text style={styles.genreName}>{genre}</Text>
-              <Text style={styles.genreCount}>{count} movies</Text>
-            </View>
           ))}
+          {recentSaved.length === 0 && (
+            <Text style={styles.emptyText}>No movies saved yet</Text>
+          )}
         </View>
-      </View>
 
-      {/* Quick Stats */}
-      <View style={styles.section}>
+
+      </View>
+    );
+  };
+
+  const renderActivityTab = () => {
+    return (
+      <View style={styles.tabContent}>
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Quick Stats</Text>
-        </View>
-        <View style={styles.quickStatsContainer}>
-          <View style={styles.quickStatItem}>
-            <Ionicons name="star" size={20} color="#FFD700" />
-            <Text style={styles.quickStatValue}>{averageRating.toFixed(1)}</Text>
-            <Text style={styles.quickStatLabel}>Avg Rating</Text>
-          </View>
-          <View style={styles.quickStatItem}>
-            <Ionicons name="calendar-outline" size={20} color="#4ECDC4" />
-            <Text style={styles.quickStatValue}>{new Set(watchedMovies.map(m => new Date(m.dateAdded).toDateString())).size}</Text>
-            <Text style={styles.quickStatLabel}>Active Days</Text>
-          </View>
-          <View style={styles.quickStatItem}>
-            <Ionicons name="trending-up" size={20} color="#FF6B6B" />
-            <Text style={styles.quickStatValue}>
-              {watchedMovies.filter(movie => {
-                if (movie.watchedDates && movie.watchedDates.length > 0 && movie.watchedDates[0]) {
-                  const watchDate = new Date(movie.watchedDates[0]);
-                  const now = new Date();
-                  const diffTime = Math.abs(now.getTime() - watchDate.getTime());
-                  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-                  return diffDays <= 7;
-                }
-                return false;
-              }).length}
-            </Text>
-            <Text style={styles.quickStatLabel}>This Week</Text>
-          </View>
+          <Text style={styles.sectionTitle}>TOP-TEN</Text>
         </View>
       </View>
-    </View>
-  );
+    );
+  };
 
-  const renderActivityTab = () => (
-    <View style={styles.tabContent}>
-      <FlatList
-        data={recentActivity}
-        keyExtractor={(item, index) => `${item.type}-${index}`}
-        renderItem={renderActivityItem}
-        showsVerticalScrollIndicator={false}
-        ListEmptyComponent={
-          <View style={styles.emptyState}>
-            <Ionicons name="film-outline" size={48} color="#666" />
-            <Text style={styles.emptyStateText}>No activity yet</Text>
-            <Text style={styles.emptyStateSubtext}>Start watching and reviewing movies to see your activity here!</Text>
-          </View>
+  const renderStatsTab = () => {
+    // Calculate stats data
+    const watchedMovies = library.filter(m => m.isWatched)
+      .sort((a, b) => new Date(b.dateAdded).getTime() - new Date(a.dateAdded).getTime());
+    const totalMinutesWatched = watchedMovies.reduce((total, movie) => {
+      if (!movie.runtime) return total;
+      const minutes = runtimeToMinutes(movie.runtime);
+      // Count as 1 for movies with "No Date" or no watchedDates, otherwise count the number of watch dates
+      let watchCount = 1;
+      if (Array.isArray(movie.watchedDates) && movie.watchedDates.length > 0) {
+        // If the movie has "No Date", count as 1, otherwise count the number of actual dates
+        if (movie.watchedDates[0] === 'No Date') {
+          watchCount = 1;
+        } else {
+          watchCount = movie.watchedDates.length;
         }
-      />
-    </View>
-  );
+      }
+      console.log(`ProfileScreen Debug - Movie: ${movie.title}, Runtime: ${movie.runtime}, Minutes: ${minutes}, Watch Count: ${watchCount}`);
+      return total + (minutes * watchCount);
+    }, 0);
+    const totalHours = totalMinutesWatched / 60;
+    
+    console.log(`ProfileScreen Debug - Final total hours: ${totalHours.toFixed(1)}`);
 
-  const renderStatsTab = () => (
-    <View style={styles.tabContent}>
-      <View style={styles.section}>
+    // Calculate movies watched this week
+    const moviesThisWeek = watchedMovies.filter(movie => {
+      // Only count movies that have a valid watch date (not "no date")
+      if (!movie.watchedDates || movie.watchedDates.length === 0 || !movie.watchedDates[0]) {
+        return false; // Exclude movies with no date
+      }
+      // Check if the date is "No Date" string
+      if (movie.watchedDates[0] === 'No Date') {
+        return false; // Exclude movies with "No Date"
+      }
+      const watchDate = new Date(movie.watchedDates[0]);
+      const now = new Date();
+      const diffTime = Math.abs(now.getTime() - watchDate.getTime());
+      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+      return diffDays <= 7;
+    }).length;
+
+    // Calculate movies watched this month
+    const moviesThisMonth = watchedMovies.filter(movie => {
+      // Only count movies that have a valid watch date (not "no date")
+      if (!movie.watchedDates || movie.watchedDates.length === 0 || !movie.watchedDates[0]) {
+        return false; // Exclude movies with no date
+      }
+      // Check if the date is "No Date" string
+      if (movie.watchedDates[0] === 'No Date') {
+        return false; // Exclude movies with "No Date"
+      }
+      const watchDate = new Date(movie.watchedDates[0]);
+      const now = new Date();
+      return watchDate.getFullYear() === now.getFullYear() && watchDate.getMonth() === now.getMonth();
+    }).length;
+
+    // Calculate movies watched this year
+    const moviesThisYear = watchedMovies.filter(movie => {
+      // Only count movies that have a valid watch date (not "no date")
+      if (!movie.watchedDates || movie.watchedDates.length === 0 || !movie.watchedDates[0]) {
+        return false; // Exclude movies with no date
+      }
+      // Check if the date is "No Date" string
+      if (movie.watchedDates[0] === 'No Date') {
+        return false; // Exclude movies with "No Date"
+      }
+      const watchDate = new Date(movie.watchedDates[0]);
+      const now = new Date();
+      return watchDate.getFullYear() === now.getFullYear();
+    }).length;
+
+    // Calculate top genre
+    const genreCounts: { [key: string]: number } = {};
+    watchedMovies.forEach(movie => {
+      if (movie.genre) {
+        const genres = movie.genre.split(', ');
+        genres.forEach(genre => {
+          const genreName = genre.trim();
+          genreCounts[genreName] = (genreCounts[genreName] || 0) + 1;
+        });
+      }
+    });
+    const topGenres = Object.entries(genreCounts)
+      .sort(([,a], [,b]) => b - a)
+      .slice(0, 1);
+    const topGenre = topGenres.length > 0 ? topGenres[0][0] : 'None';
+
+    // Calculate watch streak
+    const calculateStreak = () => {
+      if (watchedMovies.length === 0) return 0;
+
+      // Convert to Date objects and sort
+      const dates = watchedMovies
+        .map(movie => {
+          const d = new Date(movie.dateAdded);
+          d.setHours(0, 0, 0, 0);
+          return d;
+        })
+        .sort((a, b) => b.getTime() - a.getTime()); // Most recent first
+
+      // Remove duplicate days (if user logs multiple movies in one day)
+      const uniqueDays: Date[] = [];
+      dates.forEach(date => {
+        if (!uniqueDays.some(d => d.getTime() === date.getTime())) {
+          uniqueDays.push(date);
+        }
+      });
+
+      let currentStreak = 0;
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      let checkDate = new Date(today);
+
+      // Check if user logged today
+      const loggedToday = uniqueDays.some(date => date.getTime() === today.getTime());
+      
+      // If no movies logged today, start from yesterday
+      if (!loggedToday) {
+        checkDate.setDate(checkDate.getDate() - 1);
+      }
+
+      while (true) {
+        const loggedOnDate = uniqueDays.some(date => date.getTime() === checkDate.getTime());
+        if (loggedOnDate) {
+          currentStreak++;
+          checkDate.setDate(checkDate.getDate() - 1);
+        } else {
+          break;
+        }
+      }
+
+      return currentStreak;
+    };
+
+    const currentStreak = calculateStreak();
+
+    return (
+      <View style={styles.tabContent}>
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Detailed Stats</Text>
+          <Text style={styles.sectionTitle}>Stats</Text>
         </View>
-        
-        <View style={styles.statsGrid}>
-          <TouchableOpacity 
-            style={styles.statCard}
-            onPress={onOpenWatchStats}
-          >
-            <Ionicons name="analytics-outline" size={18} color="#fff" />
-            <Text style={styles.statCardTitle}>Watch Stats</Text>
-            <Text style={styles.statCardSubtitle}>Detailed analytics</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity 
-            style={styles.statCard}
-            onPress={onOpenRatingDistribution}
-          >
-            <Ionicons name="pie-chart-outline" size={18} color="#fff" />
-            <Text style={styles.statCardTitle}>Rating Distribution</Text>
-            <Text style={styles.statCardSubtitle}>Your ratings breakdown</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity 
-            style={styles.statCard}
-            onPress={onOpenGenres}
-          >
-            <Ionicons name="list-outline" size={18} color="#fff" />
-            <Text style={styles.statCardTitle}>Genre Analysis</Text>
-            <Text style={styles.statCardSubtitle}>Your genre preferences</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity 
-            style={styles.statCard}
-            onPress={onOpenDirectors}
-          >
-            <Ionicons name="person-outline" size={18} color="#fff" />
-            <Text style={styles.statCardTitle}>Director Stats</Text>
-            <Text style={styles.statCardSubtitle}>Your favorite directors</Text>
-          </TouchableOpacity>
+        <View style={styles.overviewCards}>
+          <View style={styles.statCard}>
+            <Ionicons name="trophy-outline" size={20} color="#fff" />
+            <Text style={styles.statNumber}>{userRank}</Text>
+            <Text style={styles.statLabel}>Rank</Text>
         </View>
+          <View style={styles.statCard}>
+            <Ionicons name="film-outline" size={20} color="#fff" />
+            <Text style={styles.statNumber}>{watchedMovies.length} {watchedMovies.length === 1 ? 'MOVIE' : 'MOVIES'}</Text>
+            <Text style={styles.statLabel}>Movies Watched</Text>
       </View>
+          <View style={styles.statCard}>
+            <Ionicons name="time-outline" size={20} color="#fff" />
+            <Text style={styles.statNumber}>{(totalHours / 60).toFixed(1)}</Text>
+            <Text style={styles.statLabel}>Hours Watched</Text>
+          </View>
+        </View>
+
     </View>
   );
+  };
 
   // Leaderboard rank logic (mock, matches LeaderboardScreen)
   const leaderboardData = [
@@ -622,84 +1025,623 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
     { id: '20', username: 'cinemalover2', movieCount: 234, rank: 20 },
     { id: '44', username: 'christiandwarica', movieCount: 187, rank: 44 },
   ];
-  const profileUsername = user.username.replace(/^@/, '');
+  const profileUsername = displayUser.username.replace(/^@/, '');
   const userRankObj = leaderboardData.find(u => u.username.toLowerCase() === profileUsername.toLowerCase());
   const userRank = userRankObj ? `#${userRankObj.rank}` : 'N/A';
 
-  // Calculate total hours watched (same logic as LibraryScreen)
-  const totalHours = watchedMovies.reduce((total, movie) => {
-    if (!movie.runtime) return total;
-    const runtimeStr = movie.runtime.toString().toLowerCase();
-    let minutes = 0;
-    if (runtimeStr.includes('h') && runtimeStr.includes('m')) {
-      const hoursMatch = runtimeStr.match(/(\d+)h/);
-      const minutesMatch = runtimeStr.match(/(\d+)m/);
-      const hours = hoursMatch ? parseInt(hoursMatch[1]) : 0;
-      const mins = minutesMatch ? parseInt(minutesMatch[1]) : 0;
-      minutes = hours * 60 + mins;
-    } else if (runtimeStr.includes('h')) {
-      const hoursMatch = runtimeStr.match(/(\d+(?:\.\d+)?)h/);
-      const hours = hoursMatch ? parseFloat(hoursMatch[1]) : 0;
-      minutes = Math.round(hours * 60);
-    } else if (runtimeStr.includes('min')) {
-      const minutesMatch = runtimeStr.match(/(\d+)min/);
-      minutes = minutesMatch ? parseInt(minutesMatch[1]) : 0;
+  // Format total minutes to "Xh Ym" format
+  const formatHours = (totalMinutes: number) => {
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    
+    if (hours === 0) {
+      return `${minutes}m`;
+    } else if (minutes === 0) {
+      return `${hours}h`;
     } else {
-      const numMatch = runtimeStr.match(/(\d+)/);
-      minutes = numMatch ? parseInt(numMatch[1]) : 0;
+      return `${hours}h ${minutes}m`;
     }
-    return total + minutes;
+  };
+
+
+
+  // Calculate total hours watched (same logic as LibraryScreen)
+  const totalMinutesWatched = watchedMovies.reduce((total, movie) => {
+    if (!movie.runtime) return total;
+    let minutes = 0;
+    if (typeof movie.runtime === 'number') {
+      minutes = movie.runtime;
+    } else if (typeof movie.runtime === 'string') {
+      // Handles '1h 55m', '2h', '120min', '90m', '115', etc.
+      const runtimeStr = movie.runtime.toLowerCase();
+      const hoursMatch = runtimeStr.match(/(\d+)\s*h/);
+      const minsMatch = runtimeStr.match(/(\d+)\s*m/);
+      if (hoursMatch || minsMatch) {
+        const hours = hoursMatch ? parseInt(hoursMatch[1]) : 0;
+        const mins = minsMatch ? parseInt(minsMatch[1]) : 0;
+        minutes = hours * 60 + mins;
+      } else {
+        // fallback: just digits
+        const numMatch = runtimeStr.match(/(\d+)/);
+        minutes = numMatch ? parseInt(numMatch[1]) : 0;
+      }
+    }
+    // Always count at least once, even if no date is selected
+    const watchCount = Array.isArray(movie.watchedDates) && movie.watchedDates.length > 0 ? movie.watchedDates.length : 1;
+    return total + (minutes * watchCount);
   }, 0);
+  const totalHours = totalMinutesWatched / 60;
 
   return (
     <View style={styles.container}>
-      <Header 
-        title="Profile" 
-        showNotifications={false} 
-        showSettings={true}
-        onSettingsPress={() => {
-          (navigation as any).navigate('SettingsScreen');
-        }}
-      />
+      {/* Header */}
+      <View style={styles.header}>
+        {showBackButton && (
+          <TouchableOpacity 
+            style={styles.backButton} 
+            onPress={() => {
+              console.log('ProfileScreen back button pressed');
+              if (onBack) {
+                onBack();
+              }
+            }}
+          >
+            <Ionicons name="arrow-back" size={24} color="#fff" />
+          </TouchableOpacity>
+        )}
+        <Text style={styles.headerTitle}>{displayUser.username}</Text>
+        {(selectedUser && !viewingOwnProfile) ? (
+          <TouchableOpacity 
+            style={styles.settingsButton} 
+            onPress={() => setShowOptionsModal(true)}
+          >
+            <Ionicons name="ellipsis-horizontal" size={24} color="#fff" />
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity 
+            style={styles.settingsButton} 
+            onPress={onOpenSettings}
+          >
+            <Ionicons name="settings-outline" size={24} color="#fff" />
+          </TouchableOpacity>
+        )}
+      </View>
       
       <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
         {/* Profile Header */}
+        <View style={[styles.section, { paddingTop: 24 }]}>
         <View style={styles.profileHeader}>
-          <View style={styles.profileInfo}>
-            <Image 
-              source={{ uri: user.avatar }} 
-              style={styles.avatar}
-              resizeMode="cover"
-            />
-            <View style={styles.profileText}>
-              <Text style={styles.displayName}>{user.displayName}</Text>
-              <Text style={styles.username}>{user.username}</Text>
-                <View style={styles.profileStatsRowLeft}>
-                  <View style={styles.profileStatLeft}>
-                    <Text style={styles.profileStatNumberLeft}>{user.followers}</Text>
-                    <Text style={styles.profileStatLabelLeft}>Followers</Text>
+          {/* Profile Picture */}
+          <TouchableOpacity 
+            style={styles.profilePictureContainer}
+            onPress={() => (!selectedUser || viewingOwnProfile) && setShowProfilePictureEditor(true)}
+            disabled={!!(selectedUser && !viewingOwnProfile)}
+          >
+            {(selectedUser ? (selectedUser.avatar || selectedUser.profilePicture) : profilePictureUri) ? (
+              <View style={styles.profilePictureWrapper}>
+                <Image 
+                  source={{ uri: selectedUser ? (selectedUser.avatar || selectedUser.profilePicture) : profilePictureUri }} 
+                  style={styles.profilePicture}
+                  resizeMode="cover"
+                />
+
+                {(!selectedUser || viewingOwnProfile) && (
+                  <View style={styles.editIconOverlay}>
+                    <Ionicons name="add" size={16} color="#fff" />
                   </View>
-                  <View style={styles.profileStatLeft}>
-                    <Text style={styles.profileStatNumberLeft}>{user.following}</Text>
-                    <Text style={styles.profileStatLabelLeft}>Following</Text>
-                  </View>
-                  <TouchableOpacity style={styles.editProfileButtonRow} activeOpacity={0.7}>
-                    <Text style={styles.editProfileButtonRowText}>Edit Profile</Text>
-                  </TouchableOpacity>
+                )}
+              </View>
+            ) : (
+              <View style={styles.profilePictureWrapper}>
+                <View style={styles.profilePicture}>
+                  <Ionicons name="person" size={40} color="#888" />
                 </View>
-                <Text style={styles.bio}>{user.bio}</Text>
+                {(!selectedUser || viewingOwnProfile) && (
+                  <View style={styles.editIconOverlay}>
+                    <Ionicons name="add" size={16} color="#fff" />
+                  </View>
+                )}
+              </View>
+            )}
+          </TouchableOpacity>
+          
+
+        </View>
+        
+                <View style={styles.profileInfo}>
+          <View style={styles.nameRow}>
+                            <Text style={styles.displayName}>{displayUser.displayName}</Text>
+            <View style={styles.cinephileBadge}>
+              <Text style={styles.cinephileStatus}>{formatHours(totalMinutesWatched)}</Text>
             </View>
+            <View style={styles.rankBadge}>
+              <Text style={styles.rankText}>{watchedMovies.length} {watchedMovies.length === 1 ? 'MOVIE' : 'MOVIES'}</Text>
+            </View>
+          </View>
+                          <Text style={styles.username}>@{displayUser.username.replace(/^@/, '')}</Text>
+          
+          {/* Follow Button and Stats */}
+          <View style={styles.followStatsRow}>
+            {!selectedUser || (selectedUser && userProfile && selectedUser.username === userProfile.username) ? (
+              <TouchableOpacity 
+                style={styles.followButton}
+                onPress={() => {
+                  (navigation as any).navigate('EditProfile');
+                }}
+              >
+                <Text style={styles.followButtonText}>EDIT PROFILE</Text>
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity 
+                style={[
+                  styles.followButton,
+                  isFollowing(selectedUser.id) && styles.followingButton
+                ]}
+                onPress={() => {
+                  if (isFollowing(selectedUser.id)) {
+                    unfollowUser(selectedUser.id, selectedUser.username);
+                  } else {
+                    followUser(selectedUser.id, selectedUser.username);
+                  }
+                }}
+              >
+                <Text style={[
+                  styles.followButtonText,
+                  isFollowing(selectedUser.id) && styles.followingButtonText
+                ]}>
+                  {isFollowing(selectedUser.id) ? 'FOLLOWING' : 'FOLLOW'}
+                </Text>
+              </TouchableOpacity>
+            )}
+            <View style={styles.statsContainer}>
+              <TouchableOpacity 
+                style={styles.statItem}
+                onPress={() => onOpenFollowersFollowing?.('followers')}
+              >
+                <Text style={styles.statNumber}>
+                  {viewingOwnProfile ? followersCount : (otherUsersFollowers[getUserDatabaseId(displayUser) || ''] !== undefined ? otherUsersFollowers[getUserDatabaseId(displayUser) || ''] : (displayUser.followersCount || 0))}
+                </Text>
+                <Text style={styles.statLabel}>Followers</Text>
+              </TouchableOpacity>
+              <TouchableOpacity 
+                style={styles.statItem}
+                onPress={() => onOpenFollowersFollowing?.('following')}
+              >
+                <Text style={styles.statNumber}>
+                  {viewingOwnProfile ? followingCount : (displayUser.followingCount || 0)}
+                </Text>
+                <Text style={styles.statLabel}>Following</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+          
+          {displayUser.bio ? (
+            <Text style={styles.bio}>{displayUser.bio}</Text>
+          ) : (
+            // Only show "No bio yet" message for current user's own profile
+            !selectedUser && (
+              <Text style={[styles.bio, { color: '#666', fontStyle: 'italic' }]}>
+                No bio yet. Tap "Edit Profile" to add one.
+              </Text>
+            )
+          )}
+          
+          {/* Location and Social Icons - Only show if they have content */}
+          {(displayUser.location || displayUser.twitter || displayUser.instagram) && (
+            <View style={styles.locationSocialRow}>
+              {displayUser.location && (
+                <View style={styles.profileDetail}>
+                  <Ionicons name="location" size={16} color="#888" />
+                  <Text style={styles.profileDetailText}>{displayUser.location}</Text>
+                </View>
+              )}
+              {(displayUser.twitter || displayUser.instagram) && (
+                <View style={styles.socialLinks}>
+                  {displayUser.twitter && (
+                    <TouchableOpacity 
+                      style={styles.socialIcon}
+                      onPress={() => handleSocialMediaClick('twitter', displayUser.twitter!)}
+                    >
+                      <Ionicons name="logo-twitter" size={16} color="#fff" />
+                    </TouchableOpacity>
+                  )}
+                  {displayUser.instagram && (
+                    <TouchableOpacity 
+                      style={styles.socialIcon}
+                      onPress={() => handleSocialMediaClick('instagram', displayUser.instagram!)}
+                    >
+                      <Ionicons name="logo-instagram" size={16} color="#fff" />
+                    </TouchableOpacity>
+                  )}
+                </View>
+              )}
+            </View>
+          )}
+          
+          
+
+          {/* Activity Sections - Only show if there's content */}
+          {watchedMovies.length > 0 || savedMovies.length > 0 || reviewsToShow.length > 0 ? (
+            <>
+              {/* Recent Watches Section */}
+              {watchedMovies.length > 0 && (
+                <View style={styles.activitySection}>
+                  <View style={styles.sectionHeader}>
+                    <Text style={styles.sectionTitle}>RECENT WATCHES</Text>
+                    {watchedMovies.length > 4 && (
+                      <TouchableOpacity 
+                        onPress={() => {
+                          (navigation as any).navigate('ProfileLibrary', { 
+                            initialTab: 'Watched',
+                            targetUser: selectedUser || userProfile
+                          });
+                        }}
+                        style={styles.seeAllButton}
+                      >
+                        <Text style={styles.seeAllText}>See all</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                  <View style={styles.watchedMoviesGrid}>
+                    {watchedMovies.slice(0, 4).map((movie, index) => (
+                      <TouchableOpacity 
+                        key={movie.id} 
+                        style={[
+                          styles.movieItem,
+                          index === 3 && { marginRight: 0 }
+                        ]}
+                        onPress={() => onPressMovie?.(movie)}
+                      >
+                        <Image 
+                          source={{ uri: movie.poster }}
+                          style={styles.gridPoster}
+                        />
+                        
+                        {/* Rating icons for watched movies */}
+                        <View style={styles.gridTopIcons}>
+                          {/* Rating icon - only show if different from recommendation */}
+                          {movie.rating && movie.rating !== movie.wouldRecommend && (
+                            <View style={styles.ratingIconContainer}>
+                              <Ionicons 
+                                name={movie.rating === 'loved' ? 'heart' : movie.rating === 'liked' ? 'thumbs-up' : 'thumbs-down'} 
+                                size={14} 
+                                color="#fff" 
+                              />
+                            </View>
+                          )}
+                          
+                          {/* Recommendation icon - show if exists */}
+                          {movie.wouldRecommend && (
+                            <View style={styles.ratingIconContainer}>
+                              <Ionicons 
+                                name={movie.wouldRecommend === 'loved' ? 'heart' : movie.wouldRecommend === 'liked' ? 'thumbs-up' : 'thumbs-down'} 
+                                size={14} 
+                                color="#fff" 
+                              />
+                            </View>
+                          )}
+                          
+                          {/* Tagged friend icon */}
+                          {movie.taggedFriend && (
+                            <View style={styles.ratingIconContainer}>
+                              <Ionicons name="at" size={14} color="#fff" />
+                            </View>
+                          )}
+                        </View>
+                        
+                        <View style={styles.gridInfo}>
+                          <Text style={styles.gridDateText} numberOfLines={1} ellipsizeMode="tail">
+                            {movie.title}
+                          </Text>
+                          <Text style={styles.gridYearText}>
+                            {movie.watchedDates && movie.watchedDates.length > 0 && movie.watchedDates[0]
+                              ? (() => {
+                                  // Check if the date is "No Date" string
+                                  if (movie.watchedDates[0] === 'No Date') {
+                                    return 'No Date';
+                                  }
+                                  const d = new Date(String(movie.watchedDates[0]));
+                                  const mm = String(d.getMonth() + 1).padStart(2, '0');
+                                  const dd = String(d.getDate()).padStart(2, '0');
+                                  const yy = String(d.getFullYear()).slice(-2);
+                                  return `${mm}/${dd}/${yy}`;
+                                })()
+                              : 'No Date'}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </View>
+              )}
+              
+              {/* Recent Saves Section */}
+              {savedMovies.length > 0 && (
+                <View style={styles.activitySection}>
+                  <View style={styles.sectionHeader}>
+                    <Text style={styles.sectionTitle}>RECENT SAVES</Text>
+                    {savedMovies.length > 4 && (
+                      <TouchableOpacity 
+                        onPress={() => {
+                          (navigation as any).navigate('ProfileLibrary', { 
+                            initialTab: 'Saved',
+                            targetUser: selectedUser || userProfile
+                          });
+                        }}
+                        style={styles.seeAllButton}
+                      >
+                        <Text style={styles.seeAllText}>See all</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                  <View style={styles.watchedMoviesGrid}>
+                    {savedMovies.slice(0, 4).map((movie, index) => (
+                      <TouchableOpacity 
+                        key={movie.id} 
+                        style={[
+                          styles.movieItem,
+                          index === 3 && { marginRight: 0 }
+                        ]}
+                        onPress={() => onPressMovie?.(movie)}
+                      >
+                        <Image 
+                          source={{ uri: movie.poster }}
+                          style={styles.gridPoster}
+                        />
+                        
+                        {/* Rating and recommendation icons for saved movies */}
+                        <View style={styles.gridTopIcons}>
+                          {/* Bookmark icon for saved movies */}
+                          <View style={styles.ratingIconContainer}>
+                            <Ionicons name="bookmark" size={14} color="#fff" />
+                          </View>
+                          
+                          {/* Rating icon - only show if different from recommendation */}
+                          {movie.rating && movie.rating !== movie.wouldRecommend && (
+                            <View style={styles.ratingIconContainer}>
+                              <Ionicons 
+                                name={movie.rating === 'loved' ? 'heart' : movie.rating === 'liked' ? 'thumbs-up' : 'thumbs-down'} 
+                                size={14} 
+                                color="#fff" 
+                              />
+                            </View>
+                          )}
+                          
+                          {/* Recommendation icon - show if exists */}
+                          {movie.wouldRecommend && (
+                            <View style={styles.ratingIconContainer}>
+                              <Ionicons 
+                                name={movie.wouldRecommend === 'loved' ? 'heart' : movie.wouldRecommend === 'liked' ? 'thumbs-up' : 'thumbs-down'} 
+                                size={14} 
+                                color="#fff" 
+                              />
+                            </View>
+                          )}
+                          
+                          {/* Tagged friend icon */}
+                          {movie.taggedFriend && (
+                            <View style={styles.ratingIconContainer}>
+                              <Ionicons name="at" size={14} color="#fff" />
+                            </View>
+                          )}
+                        </View>
+                        
+                        <View style={styles.gridInfo}>
+                          <Text style={styles.gridDateText} numberOfLines={1} ellipsizeMode="tail">
+                            {movie.title}
+                          </Text>
+                          <Text style={styles.gridYearText}>
+                            {movie.dateAdded
+                              ? (() => {
+                                  const d = new Date(String(movie.dateAdded));
+                                  const mm = String(d.getMonth() + 1).padStart(2, '0');
+                                  const dd = String(d.getDate()).padStart(2, '0');
+                                  const yy = String(d.getFullYear()).slice(-2);
+                                  return `${mm}/${dd}/${yy}`;
+                                })()
+                              : 'No Date'}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </View>
+              )}
+
+              {/* Recent Reviews Section */}
+
+              {reviewsToShow.length > 0 && (
+                <View style={styles.activitySection}>
+                  <View style={styles.sectionHeader}>
+                    <Text style={styles.sectionTitle}>RECENT REVIEWS</Text>
+                    {reviewsToShow.length > 4 && (
+                      <TouchableOpacity 
+                        onPress={() => {
+                          (navigation as any).navigate('ProfileLibrary', { 
+                            initialTab: 'Reviews',
+                            targetUser: selectedUser || userProfile
+                          });
+                        }}
+                        style={styles.seeAllButton}
+                      >
+                        <Text style={styles.seeAllText}>See all</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                  <View style={styles.reviewsContainer}>
+                    {reviewsToShow.slice(0, 4).map((review, index) => {
+                      // Use review data directly instead of trying to find movie in library
+                      
+                      const formatReviewDate = (dateString: string) => {
+                        const date = new Date(dateString);
+                        const month = (date.getMonth() + 1).toString().padStart(2, '0');
+                        const day = date.getDate().toString().padStart(2, '0');
+                        const year = date.getFullYear().toString().slice(-2);
+                        return `${month}/${day}/${year}`;
+                      };
+                      
+                                              return (
+                          <View key={review.id} style={styles.reviewItem}>
+                            <View style={styles.reviewHeader}>
+                              <Image
+                                source={{ uri: review.moviePoster }}
+                                style={styles.reviewPoster}
+                                resizeMode="cover"
+                              />
+                              <View style={styles.reviewInfo}>
+                                <Text style={styles.reviewMovieTitle}>{review.movieTitle} <Text style={styles.reviewMovieYear}>({review.movieYear || 'Unknown'})</Text></Text>
+                                <Text style={styles.reviewMovieDirector}>Dir. {review.movieDirector || 'Unknown'}</Text>
+                                <Text style={styles.reviewDate}>{formatReviewDate(review.dateAdded)}</Text>
+                              </View>
+                            </View>
+                          {review.reviewText && (
+                            <Text style={styles.reviewText} numberOfLines={3}>
+                              {review.reviewText}
+                            </Text>
+                          )}
+                          {index < Math.min(reviewsToShow.length, 4) - 1 && <View style={styles.reviewDivider} />}
+                        </View>
+                      );
+                    })}
+                  </View>
+                </View>
+              )}
+            </>
+          ) : null}
+
           </View>
         </View>
 
-        {/* Divider Line */}
-        <View style={{ borderBottomWidth: 1, borderBottomColor: '#222', marginVertical: 16 }} />
 
-        {/* REMOVE streak card and overview stat cards here */}
+
+
+
+
+
+
+
 
       </ScrollView>
 
       {renderTopMoviesModal()}
+      {renderOptionsModal()}
+      
+      {/* All Watches Modal */}
+      <Modal
+        visible={showAllWatchesModal}
+        animationType="slide"
+        presentationStyle="pageSheet"
+      >
+        <View style={styles.modalContainer}>
+          <View style={styles.modalHeader}>
+            <TouchableOpacity onPress={() => setShowAllWatchesModal(false)}>
+              <Ionicons name="close" size={24} color="#fff" />
+            </TouchableOpacity>
+            <Text style={styles.modalTitle}>All Watched Movies</Text>
+            <View style={{ width: 24 }} />
+          </View>
+          <ScrollView style={styles.modalContent}>
+            {watchedMovies.map((movie, index) => (
+              <TouchableOpacity 
+                key={movie.id} 
+                style={styles.modalMovieItem}
+                onPress={() => {
+                  onPressMovie?.(movie);
+                  setShowAllWatchesModal(false);
+                }}
+              >
+                <Image 
+                  source={{ uri: movie.poster }}
+                  style={styles.modalMoviePoster}
+                />
+                <View style={styles.modalMovieInfo}>
+                  <Text style={styles.modalMovieTitle} numberOfLines={2}>
+                    {movie.title}
+                  </Text>
+                  <Text style={styles.modalMovieDate}>
+                    {movie.watchedDates && movie.watchedDates.length > 0 && movie.watchedDates[0]
+                      ? (() => {
+                          // Check if the date is "No Date" string
+                          if (movie.watchedDates[0] === 'No Date') {
+                            return 'No Date';
+                          }
+                          const d = new Date(String(movie.watchedDates[0]));
+                          const mm = String(d.getMonth() + 1).padStart(2, '0');
+                          const dd = String(d.getDate()).padStart(2, '0');
+                          const yy = String(d.getFullYear()).slice(-2);
+                          return `${mm}/${dd}/${yy}`;
+                        })()
+                      : 'No Date'}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        </View>
+      </Modal>
+
+      {/* All Saves Modal */}
+      <Modal
+        visible={showAllSavesModal}
+        animationType="slide"
+        presentationStyle="pageSheet"
+      >
+        <View style={styles.modalContainer}>
+          <View style={styles.modalHeader}>
+            <TouchableOpacity onPress={() => setShowAllSavesModal(false)}>
+              <Ionicons name="close" size={24} color="#fff" />
+            </TouchableOpacity>
+            <Text style={styles.modalTitle}>All Saved Movies</Text>
+            <View style={{ width: 24 }} />
+          </View>
+          <ScrollView style={styles.modalContent}>
+            {savedMovies.map((movie, index) => (
+              <TouchableOpacity 
+                key={movie.id} 
+                style={styles.modalMovieItem}
+                onPress={() => {
+                  onPressMovie?.(movie);
+                  setShowAllSavesModal(false);
+                }}
+              >
+                <Image 
+                  source={{ uri: movie.poster }}
+                  style={styles.modalMoviePoster}
+                />
+                <View style={styles.modalMovieInfo}>
+                  <Text style={styles.modalMovieTitle} numberOfLines={2}>
+                    {movie.title}
+                  </Text>
+                  <Text style={styles.modalMovieDate}>
+                    {movie.dateAdded
+                      ? (() => {
+                          const d = new Date(String(movie.dateAdded));
+                          const mm = String(d.getMonth() + 1).padStart(2, '0');
+                          const dd = String(d.getDate()).padStart(2, '0');
+                          const yy = String(d.getFullYear()).slice(-2);
+                          return `${mm}/${dd}/${yy}`;
+                        })()
+                      : 'No Date'}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        </View>
+      </Modal>
+
+
+
+      {/* Profile Library Screen */}
+
+      {/* Profile Picture Editor */}
+      <ProfilePictureEditor
+        currentImageUri={profilePictureUri}
+        onImageSelected={handleProfilePictureSelected}
+        onClose={() => setShowProfilePictureEditor(false)}
+        visible={showProfilePictureEditor}
+      />
+
     </View>
   );
 };
@@ -709,40 +1651,143 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#000',
   },
-  scrollView: {
-    flex: 1,
-  },
-  profileHeader: {
-    padding: 20,
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingTop: 60,
+    paddingBottom: 16,
+    backgroundColor: '#000',
     borderBottomWidth: 1,
     borderBottomColor: '#222',
   },
-  profileInfo: {
+  backButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  headerTitle: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: '600',
+    flex: 1,
+    fontFamily: 'monospace',
+  },
+  settingsButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
+  scrollView: {
+    flex: 1,
+  },
+  section: {
+    paddingHorizontal: 16,
+    paddingBottom: 24,
+    width: '100%',
+  },
+  profileHeader: {
     flexDirection: 'row',
+    alignItems: 'flex-start',
     marginBottom: 16,
+    justifyContent: 'space-between',
+  },
+  topRightArea: {
+    alignItems: 'flex-end',
+    justifyContent: 'flex-start',
+  },
+  profilePictureContainer: {
+    marginBottom: 8,
+    alignItems: 'flex-start',
+  },
+  profilePictureWrapper: {
+    position: 'relative',
+  },
+  profilePicture: {
+    width: 85,
+    height: 85,
+    borderRadius: 8,
+    backgroundColor: '#333',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: '#666',
+  },
+  editIconOverlay: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    backgroundColor: '#000',
+    borderRadius: 12,
+    width: 24,
+    height: 24,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: '#fff',
   },
   avatar: {
-    width: 88, // 10% bigger
-    height: 88, // 10% bigger
-    borderRadius: 8, // Square with slightly rounded corners
-    borderWidth: 1, // Add border like movie posters
-    borderColor: '#333', // Match movie poster border color
+    width: 88,
+    height: 88,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
     marginRight: 16,
-  },
-  profileText: {
-    flex: 1,
+    backgroundColor: '#90EE90',
     justifyContent: 'center',
-    alignItems: 'flex-start', // Left-align all text including bio
+    alignItems: 'center',
   },
-  profileTextWithStats: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'flex-end',
+  profileInfo: {
+    alignItems: 'flex-start',
+    justifyContent: 'flex-start',
   },
-  followStatsRight: {
+  followStatsRow: {
     flexDirection: 'row',
-    marginTop: 8,
-    alignSelf: 'flex-end',
+    alignItems: 'center',
+    marginTop: 12,
+    marginBottom: 16,
+    gap: 16,
+  },
+  followButtonContainer: {
+    alignItems: 'stretch',
+  },
+  statsContainer: {
+    flexDirection: 'row',
+    gap: 32,
+  },
+  followButton: {
+    backgroundColor: 'transparent',
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#666',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 90,
+  },
+  followButtonText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '600',
+    fontFamily: 'monospace',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    textAlign: 'center',
+  },
+  followingButton: {
+    backgroundColor: 'transparent',
+    borderColor: '#666',
+  },
+  followingButtonText: {
+    color: '#fff',
   },
   displayName: {
     color: '#fff',
@@ -751,10 +1796,30 @@ const styles = StyleSheet.create({
     marginBottom: 4,
     fontFamily: 'monospace',
   },
+  medalIcon: {
+    marginLeft: 8,
+  },
+  cinephileBadge: {
+    backgroundColor: 'transparent',
+    borderRadius: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: '#666',
+    marginLeft: 8,
+  },
+  cinephileStatus: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '600',
+    fontFamily: 'monospace',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
   username: {
     color: '#888',
     fontSize: 14,
-    marginBottom: 8,
+    marginBottom: 12,
     fontFamily: 'monospace',
   },
   bio: {
@@ -762,60 +1827,462 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     fontFamily: 'monospace',
-    marginTop: 16, // Add more space above the bio
-    textAlign: 'left', // Ensure bio is left-aligned
+    marginBottom: 12,
   },
-  profileMeta: {
-    marginBottom: 16,
-  },
-  metaItem: {
+  profileDetail: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 4,
+    marginBottom: 6,
   },
-  metaText: {
+  profileDetailText: {
     color: '#888',
     fontSize: 14,
-    marginLeft: 6,
     fontFamily: 'monospace',
+    marginLeft: 6,
   },
-  followStats: {
+  locationFollowRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  websiteSocialRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  socialLinks: {
+    flexDirection: 'row',
+  },
+  socialLink: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  socialIcon: {
+    marginRight: 12,
+    alignSelf: 'center',
+  },
+  bigStatsRow: {
     flexDirection: 'row',
     justifyContent: 'space-around',
-    paddingRight: 20,
+    marginTop: 24,
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
   },
-  followItem: {
+  bigStatItem: {
     alignItems: 'center',
-    paddingHorizontal: 12,
+    flex: 1,
   },
-  followNumber: {
+  bigStatNumber: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: '600',
+    fontFamily: 'monospace',
+    marginBottom: 2,
+  },
+  bigStatLabel: {
+    color: '#666',
+    fontSize: 11,
+    fontWeight: '500',
+    fontFamily: 'monospace',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  activitySection: {
+    marginTop: 24,
+    width: '100%',
+  },
+  watchedMoviesGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginTop: 12,
+  },
+  movieItem: {
+    width: (width - 16 * 2 - 8 * 3) / 4,
+    marginRight: 8,
+    marginBottom: 12,
+  },
+  gridPoster: {
+    width: '100%',
+    height: ((width - 16 * 2 - 8 * 3) / 4) * 1.5,
+    borderRadius: 8,
+    resizeMode: 'cover',
+    borderWidth: 2,
+    borderColor: '#333',
+    alignSelf: 'flex-start',
+  },
+  gridTopIcons: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    flexDirection: 'row',
+    gap: 4,
+  },
+  ratingIconContainer: {
+    backgroundColor: '#000000',
+    borderRadius: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 8,
+    borderWidth: 0.3,
+    borderColor: 'rgba(255, 255, 255, 0.3)',
+  },
+  gridInfo: {
+    paddingHorizontal: 4,
+    paddingTop: 6,
+  },
+  gridDateText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '400',
+    marginBottom: 4,
+  },
+  gridYearText: {
+    color: '#888',
+    fontSize: 11,
+    fontWeight: '400',
+  },
+  reviewsContainer: {
+    marginTop: 12,
+    width: '100%',
+  },
+  reviewsCard: {
+    backgroundColor: '#111',
+    borderRadius: 8,
+    padding: 16,
+    borderWidth: 0.5,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+  },
+  reviewCard: {
+    backgroundColor: '#111',
+    borderRadius: 0,
+    padding: 0,
+    marginBottom: 0,
+    borderWidth: 0,
+    borderColor: 'transparent',
+    width: '100%',
+  },
+
+
+
+  moviesInCommonContainer: {
+    backgroundColor: '#111',
+    borderRadius: 12,
+    padding: 20,
+    marginTop: 12,
+    borderWidth: 0.5,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+    alignItems: 'center',
+  },
+  movieInCommonItem: {
+    marginLeft: 4,
+  },
+  movieInCommonPoster: {
+    width: 45,
+    height: 68,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#333',
+  },
+  matchHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 16,
+    gap: 8,
+  },
+  matchText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+    fontFamily: 'monospace',
+  },
+  percentageNumber: {
+    color: '#fff',
+    fontSize: 20,
+    fontWeight: 'bold',
+    fontFamily: 'monospace',
+  },
+  percentageLabel: {
+    color: '#888',
+    fontSize: 12,
+    fontFamily: 'monospace',
+    textAlign: 'center',
+  },
+  moviesRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  movieOverlay: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    borderRadius: 8,
+    padding: 2,
+  },
+
+  locationSocialRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-start',
+    alignItems: 'flex-start',
+    marginTop: 8,
+    gap: 16,
+  },
+  mutualFriendsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    marginTop: 8,
+    gap: 8,
+    paddingLeft: 0,
+  },
+  mutualFriendsInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  followButtonWrapper: {
+    marginLeft: 'auto',
+  },
+  statusRankContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginLeft: 'auto',
+  },
+  rankBadge: {
+    backgroundColor: 'transparent',
+    borderRadius: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: '#666',
+  },
+  mutualFriendsText: {
+    color: '#fff',
+    fontSize: 14,
+    fontFamily: 'monospace',
+  },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  verifiedBadge: {
+    marginLeft: 4,
+  },
+  statusBadge: {
+    backgroundColor: 'transparent',
+    borderRadius: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: '#1DA1F2',
+  },
+  statusText: {
+    color: '#1DA1F2',
+    fontSize: 10,
+    fontFamily: 'monospace',
+    fontWeight: '600',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  overviewCards: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+    marginBottom: 24,
+  },
+
+  statsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginBottom: 24,
+    gap: 8,
+  },
+  actionTagButton: {
+    flex: 1,
+    minWidth: '22%',
+    flexDirection: 'column',
+    alignItems: 'center',
+    backgroundColor: 'transparent',
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#444',
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  actionTagButtonText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '400',
+    fontFamily: 'monospace',
+    marginTop: 4,
+    letterSpacing: 0.5,
+    textAlign: 'center',
+  },
+  statNumber: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+    fontFamily: 'monospace',
+    marginBottom: 4,
+  },
+  statLabel: {
+    color: '#888',
+    fontSize: 12,
+    fontWeight: '500',
+    fontFamily: 'monospace',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  editProfileButton: {
+    backgroundColor: '#111',
+    paddingVertical: 12,
+    paddingHorizontal: 24,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#333',
+    alignItems: 'center',
+  },
+  editProfileButtonText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '600',
+    fontFamily: 'monospace',
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+  },
+  tabsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: 16,
+    marginTop: 8,
+    marginBottom: 8,
+  },
+  tab: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 6,
+    backgroundColor: 'transparent',
+    borderWidth: 1,
+    borderColor: '#333',
+  },
+  tabActive: {
+    backgroundColor: '#333',
+    borderColor: '#666',
+  },
+  tabText: {
+    color: '#666',
+    fontSize: 12,
+    fontWeight: '500',
+    textTransform: 'uppercase',
+    fontFamily: 'monospace',
+  },
+  tabTextActive: {
+    color: '#fff',
+  },
+  tabContent: {
+    padding: 20,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  sectionTitle: {
+    color: '#888',
+    fontSize: 14,
+    fontWeight: '400',
+    fontFamily: 'monospace',
+    textTransform: 'uppercase',
+  },
+  seeAllButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  seeAllText: {
+    color: '#666',
+    fontSize: 14,
+    fontFamily: 'monospace',
+  },
+  modalContainer: {
+    flex: 1,
+    backgroundColor: '#000',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingTop: 60,
+    paddingBottom: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#222',
+  },
+  modalTitle: {
     color: '#fff',
     fontSize: 18,
     fontWeight: '600',
     fontFamily: 'monospace',
   },
-  followLabel: {
+  modalContent: {
+    flex: 1,
+    paddingHorizontal: 16,
+  },
+  modalMovieItem: {
+    flexDirection: 'row',
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#222',
+  },
+  modalMoviePoster: {
+    width: 60,
+    height: 90,
+    borderRadius: 8,
+    marginRight: 12,
+  },
+  modalMovieInfo: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  modalMovieTitle: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '500',
+    fontFamily: 'monospace',
+    marginBottom: 4,
+  },
+  modalMovieDate: {
     color: '#888',
-    fontSize: 12,
+    fontSize: 14,
     fontFamily: 'monospace',
   },
-  socialLinks: {
+
+  profileStats: {
     flexDirection: 'row',
-    paddingTop: 8,
-    paddingBottom: 16,
-    paddingLeft: 0,
+    justifyContent: 'space-around',
+    marginBottom: 24,
   },
-  socialLink: {
-    flexDirection: 'row',
+  statItem: {
     alignItems: 'center',
     paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-  socialText: {
-    color: '#fff',
-    fontSize: 12,
-    marginLeft: 6,
-    fontFamily: 'monospace',
   },
   favoriteFilmsContainer: {
     paddingHorizontal: 20,
@@ -844,329 +2311,13 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontFamily: 'monospace',
   },
-  topMoviesSectionContainer: {
-    backgroundColor: '#1a1a1a',
-    marginHorizontal: 20,
-    marginTop: 6,
-    marginBottom: 6,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: '#333',
-  },
-  moviePostersSection: {
-    padding: 12,
-  },
-  moviePostersSectionCompact: {
-    padding: 8,
-    paddingTop: 0,
-  },
-  statsContainer: {
-    backgroundColor: '#1a1a1a',
-    marginHorizontal: 20,
-    marginVertical: 10,
-    borderRadius: 6,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: '#333',
-  },
-  dashboardPreviewContainer: {
-    backgroundColor: '#1a1a1a',
-    marginHorizontal: 20,
-    marginVertical: 10,
-    borderRadius: 6,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: '#333',
-  },
-  dashboardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  dashboardTitle: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: '600',
-    fontFamily: 'monospace',
-  },
-  dashboardGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-  },
-  dashboardCard: {
-    flex: 1,
-    minWidth: '45%',
-    backgroundColor: '#222',
-    padding: 16,
-    borderRadius: 8,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#333',
-  },
-  dashboardCardValue: {
-    color: '#fff',
-    fontSize: 24,
-    fontWeight: '700',
-    marginTop: 8,
-    fontFamily: 'monospace',
-  },
-  dashboardCardLabel: {
-    color: '#888',
-    fontSize: 12,
-    marginTop: 4,
-    fontFamily: 'monospace',
-  },
-  analyticsSection: {
-    marginBottom: 24,
-    backgroundColor: '#111',
-    borderRadius: 8,
-    padding: 16,
-    borderWidth: 0.5,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-  },
-  overviewCards: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 12,
-    marginBottom: 24,
-    marginHorizontal: 16,
-  },
-  statsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    alignItems: 'center',
-  },
-
-
-
-
-  moviePostersHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginLeft: 0,
-    paddingLeft: 0,
-  },
-  moviePostersTitle: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: '600',
-    fontFamily: 'monospace',
-  },
-  expandButton: {
-    padding: 4,
-  },
-  expandButtonText: {
-    color: '#888',
-    fontSize: 14,
-    fontFamily: 'monospace',
-  },
-  favoriteRankOverlay: {
-    position: 'absolute',
-    top: 4,
-    left: 4,
-    backgroundColor: 'rgba(0, 0, 0, 0.8)',
-    borderRadius: 12,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  favoriteRankText: {
-    color: '#fff',
-    fontSize: 10,
-    fontWeight: '600',
-    fontFamily: 'monospace',
-  },
-  addFavoriteButton: {
-    marginRight: 12,
-  },
-  addFavoriteOutline: {
-    width: 80,
-    height: 120,
-    borderRadius: 4,
-    borderWidth: 2,
-    borderColor: '#333',
-    borderStyle: 'dashed',
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: 'rgba(51, 51, 51, 0.1)',
-  },
-  addFavoriteText: {
-    color: '#888',
-    fontSize: 10,
-    marginTop: 4,
-    fontFamily: 'monospace',
-    textAlign: 'center',
-  },
-  moviePostersContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingBottom: 0,
-    marginBottom: 18,
-    // Remove or adjust any other margin/padding as needed for consistency
-  },
-  moviePosterItem: {
-    marginRight: 12,
-  },
-  moviePoster: {
-    width: 80,
-    height: 120,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: '#333',
-  },
-
-
-  reviewListContainer: {
-    gap: 0,
-  },
-  reviewItemContainer: {
-    paddingVertical: 14,
-    paddingHorizontal: 0,
-    borderBottomWidth: 1,
-    borderBottomColor: '#222',
-  },
-  reviewMovieHeader: {
-    flexDirection: 'row',
-    marginBottom: 12,
-  },
-  reviewPosterContainer: {
-    alignItems: 'flex-start',
-    marginRight: 10,
-  },
-  reviewMoviePoster: {
-    width: 65,
-    height: 95,
-    borderRadius: 6,
-    marginBottom: 4,
-    borderWidth: 1,
-    borderColor: '#333',
-  },
-  reviewMovieInfo: {
-    flex: 1,
-    justifyContent: 'center',
-    marginLeft: 20,
-    marginRight: 8,
-  },
-  reviewMovieTitle: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '400',
-    marginBottom: 2,
-    fontFamily: 'monospace',
-  },
-  reviewYear: {
-    color: '#888',
-    fontSize: 14,
-    marginBottom: 6,
-    fontFamily: 'monospace',
-  },
-  reviewRightColumn: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 8,
-  },
-  reviewRatingContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  reviewContent: {
-    color: '#ccc',
-    fontSize: 15,
-    lineHeight: 18,
-    marginTop: 2,
-    fontFamily: 'monospace',
-  },
-  editProfileRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  editProfileButton: {
-    backgroundColor: '#1a1a1a',
-    borderWidth: 1,
-    borderColor: '#333',
-    borderRadius: 8,
-    paddingHorizontal: 28, // Moderate length
-    paddingVertical: 12,   // Moderate height
-    alignItems: 'center',
-    maxWidth: 260,         // Not full width, but longer
-    alignSelf: 'flex-start',
-    marginBottom: 8,
-  },
-  editProfileText: {
-    color: '#fff',
-    fontSize: 16,          // Slightly larger than original
-    fontWeight: '600',
-    fontFamily: 'monospace',
-    textAlign: 'center',
-  },
-  tabContainer: {
-    flexDirection: 'row',
-    borderBottomWidth: 1,
-    borderBottomColor: '#222',
-  },
-  tab: {
-    flex: 1,
-    paddingVertical: 16,
-    alignItems: 'center',
-  },
-  activeTab: {
-    borderBottomWidth: 2,
-    borderBottomColor: '#fff',
-  },
-  tabText: {
-    color: '#888',
-    fontSize: 14,
-    fontWeight: '500',
-    fontFamily: 'monospace',
-  },
-  activeTabText: {
-    color: '#fff',
-  },
-  tabContent: {
-    padding: 20,
-  },
-  profileStats: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    marginBottom: 24,
-  },
-  statItem: {
-    alignItems: 'center',
-  },
-  statNumber: {
-    color: '#fff',
-    fontSize: 11,
-    fontWeight: '600',
-    fontFamily: 'monospace',
-  },
-  statLabel: {
-    color: '#ccc',
-    fontSize: 8,
-    fontFamily: 'monospace',
-  },
-  section: {
-    marginBottom: 32,
-  },
-  sectionHeader: {
-    marginBottom: 16,
-  },
-  sectionTitle: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: '600',
-    fontFamily: 'monospace',
-  },
   topMoviesContainer: {
     flexDirection: 'row',
     gap: 12,
   },
   topMoviesCard: {
     flex: 1,
-    backgroundColor: '#1a1a1a',
+    backgroundColor: '#111',
     padding: 16,
     borderRadius: 12,
     borderWidth: 1,
@@ -1201,7 +2352,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   genreItem: {
-    backgroundColor: '#1a1a1a',
+    backgroundColor: '#111',
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 20,
@@ -1249,7 +2400,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#1a1a1a',
+    backgroundColor: '#111',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
@@ -1296,14 +2447,14 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   statCard: {
-    flex: 1,
-    backgroundColor: '#111',
-    padding: 12,
+    backgroundColor: '#000',
+    borderRadius: 6,
+    padding: 8,
     alignItems: 'center',
+    flex: 1,
+    minWidth: '30%',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.2)',
-    marginHorizontal: 4,
-    borderRadius: 16,
   },
   statCardTitle: {
     color: '#fff',
@@ -1320,38 +2471,14 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontFamily: 'monospace',
   },
-  modalContainer: {
-    flex: 1,
-    backgroundColor: '#000',
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 20,
-    borderBottomWidth: 1,
-    borderBottomColor: '#222',
-  },
   closeButton: {
     marginRight: 16,
-  },
-  modalTitle: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: '600',
-    fontFamily: 'monospace',
-  },
-  modalMovieItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#222',
   },
   modalMovieRank: {
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#1a1a1a',
+    backgroundColor: '#111',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
@@ -1360,22 +2487,6 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 14,
     fontWeight: '600',
-    fontFamily: 'monospace',
-  },
-  modalMoviePoster: {
-    width: 50,
-    height: 75,
-    borderRadius: 8,
-    marginRight: 12,
-  },
-  modalMovieInfo: {
-    flex: 1,
-  },
-  modalMovieTitle: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '500',
-    marginBottom: 4,
     fontFamily: 'monospace',
   },
   modalMovieYear: {
@@ -1389,332 +2500,212 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: 'monospace',
   },
-  profileStatsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 18,
-    marginBottom: 18,
-    paddingHorizontal: 8,
-  },
-  profileStatCard: {
-    flex: 1,
-    backgroundColor: '#181818',
-    borderRadius: 10,
-    alignItems: 'center',
-    marginHorizontal: 6,
-    paddingVertical: 14,
-    paddingHorizontal: 4,
-    borderWidth: 1,
-    borderColor: '#333',
-  },
-  profileStatIcon: {
-    marginBottom: 2,
-  },
-  profileStatNumber: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: 'bold',
-    fontFamily: 'monospace',
-    marginBottom: 2,
-  },
-  profileStatLabel: {
-    color: '#aaa',
-    fontSize: 12,
-    fontFamily: 'monospace',
-    letterSpacing: 0.5,
-  },
-  profileStatsHeader: {
-    color: '#fff',
-    fontSize: 15,
-    fontWeight: '600',
-    marginTop: 18,
-    marginBottom: 10,
-    marginLeft: 16,
-    fontFamily: 'monospace',
-  },
-  recentlyWatchedHeader: {
-    color: '#fff',
-    fontSize: 15,
-    fontWeight: '600',
-    marginTop: 18,
-    marginBottom: 10,
-    marginLeft: 0,
-    fontFamily: 'monospace',
-    textAlign: 'left',
-  },
-  profileMetaRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
+  recentsList: {
     marginTop: 8,
-    paddingHorizontal: 4,
+    marginBottom: 32,
+    gap: 16,
   },
-  profileMetaLeft: {
-    flexDirection: 'column',
+  overviewItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingVertical: 8,
+    paddingHorizontal: 0,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  moviePoster: {
+    width: 32,
+    height: 48,
+    borderRadius: 4,
+    marginLeft: 16,
+    marginRight: 12,
+  },
+  movieInfo: {
     flex: 1,
+    paddingRight: 8,
   },
-  editProfileButtonMeta: {
-    backgroundColor: '#1a1a1a',
-    borderWidth: 1,
-    borderColor: '#333',
-    borderRadius: 8,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    alignItems: 'center',
-    marginLeft: 16,
-  },
-  profileStatsRowCentered: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: 12,
-    marginBottom: 4,
-  },
-  profileStatCentered: {
-    alignItems: 'center',
-    marginHorizontal: 24, // More spacing for better balance
-  },
-  profileStatNumberCentered: {
+  movieTitle: {
     color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: 15,
+    fontWeight: '500',
+    marginBottom: 3,
     fontFamily: 'monospace',
   },
-  profileStatLabelCentered: {
-    color: '#888',
-    fontSize: 12,
-    fontFamily: 'monospace',
-  },
-  profileStatsRowLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 4,
-    marginBottom: 4,
-  },
-  profileStatLeft: {
-    alignItems: 'flex-start',
-    marginRight: 24,
-  },
-  profileStatNumberLeft: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-    fontFamily: 'monospace',
-  },
-  profileStatLabelLeft: {
-    color: '#888',
-    fontSize: 12,
-    fontFamily: 'monospace',
-  },
-  editProfileButtonRow: {
-    backgroundColor: '#1a1a1a',
-    borderWidth: 1,
-    borderColor: '#333',
-    borderRadius: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    alignItems: 'center',
-    marginLeft: 16,
-    height: 40,
-    justifyContent: 'center',
-  },
-  editProfileButtonRowText: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '600',
-    fontFamily: 'monospace',
-    textAlign: 'center',
-  },
-  followButtonRow: {
-    backgroundColor: '#4ECDC4',
-    borderRadius: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    alignItems: 'center',
-    marginLeft: 16,
-    height: 40,
-    justifyContent: 'center',
-    borderWidth: 0,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  followButtonRowText: {
-    color: '#000',
-    fontSize: 14,
-    fontWeight: '700',
-    fontFamily: 'monospace',
-    textAlign: 'center',
-    letterSpacing: 1,
-  },
-  profileMetaInline: {
-    marginTop: 12,
-    alignItems: 'flex-start',
-  },
-  profileMetaText: {
+  movieYear: {
     color: '#888',
     fontSize: 13,
+    lineHeight: 16,
     fontFamily: 'monospace',
-    marginBottom: 2,
+    marginBottom: 4,
   },
-  profileMetaInlineRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 12,
-  },
-  watchStatsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: '#000',
-    borderRadius: 10,
-    marginHorizontal: 8,
-    marginBottom: 16,
-    paddingVertical: 16,
-    paddingHorizontal: 8,
-    borderWidth: 1,
-    borderColor: '#222',
-  },
-  watchStatItem: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  watchStatNumber: {
-    color: '#fff',
-    fontSize: 20,
-    fontWeight: '700',
-    fontFamily: 'monospace',
-    marginBottom: 2,
-  },
-  watchStatLabel: {
-    color: '#888',
-    fontSize: 12,
-    fontFamily: 'monospace',
-    letterSpacing: 0.5,
-  },
-  bulkAddButton: {
-    backgroundColor: '#111',
-    borderRadius: 8,
-    paddingVertical: 14,
-    paddingHorizontal: 0,
-    marginHorizontal: 8,
-    marginBottom: 16,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#333',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.10,
-    shadowRadius: 4,
-    elevation: 1,
-  },
-  bulkAddButtonText: {
-    color: '#fff',
+  emptyText: {
+    color: '#666',
     fontSize: 16,
-    fontWeight: '400',
-    fontFamily: 'monospace',
     textAlign: 'center',
-    letterSpacing: 1,
+    marginTop: 40,
+    fontFamily: 'monospace',
   },
-  posterOutlineRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-start',
-    alignItems: 'center',
-    marginTop: 12,
-    marginBottom: 8,
-    paddingLeft: 12,
-    paddingRight: 24,
-  },
-  posterOutline: {
-    width: 72,
-    height: 108,
-    borderRadius: 8,
-    borderWidth: 1.5,
-    borderColor: '#333',
-    backgroundColor: 'transparent',
-  },
-  posterWithInfo: {
-    alignItems: 'flex-start',
-    width: 72,
-    marginHorizontal: 0,
-    marginRight: 4,
-  },
-  posterTitle: {
+  rankText: {
     color: '#fff',
     fontSize: 12,
     fontWeight: '600',
-    marginTop: 4,
-    textAlign: 'left',
     fontFamily: 'monospace',
-    width: 72,
   },
-  posterDirector: {
-    color: '#888',
-    fontSize: 10,
-    marginTop: 1,
-    textAlign: 'left',
-    fontFamily: 'monospace',
-    width: 72,
+  reviewItem: {
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    width: '100%',
   },
-  statsContainerBox: {
-    backgroundColor: '#1a1a1a',
-    borderRadius: 12,
-    paddingVertical: 16,
-    paddingHorizontal: 12,
-    marginHorizontal: 8,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#222',
-  },
-  watchStatItemFilled: {
-    backgroundColor: '#1a1a1a',
-    borderRadius: 10,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    alignItems: 'center',
-    marginHorizontal: 4,
-    borderWidth: 1,
-    borderColor: '#222',
-  },
-  streakCard: {
-    backgroundColor: '#111',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-    marginHorizontal: 16,
-    marginBottom: 20,
-    padding: 20,
-  },
-  streakHeader: {
+  reviewHeader: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 8,
+    width: '100%',
   },
-  streakUsername: {
+  reviewPoster: {
+    width: 75,
+    height: 113,
+    borderRadius: 8,
+    marginRight: 12,
+    borderWidth: 1,
+    borderColor: '#333',
+  },
+  reviewInfo: {
+    flex: 1,
+    justifyContent: 'flex-start',
+    paddingLeft: 16,
+    paddingTop: 4,
+  },
+  reviewMovieTitle: {
     color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+    marginBottom: 3,
+    fontFamily: 'monospace',
+  },
+  reviewMovieYear: {
+    color: '#888',
+    fontWeight: 'normal',
+  },
+  reviewMovieDirector: {
+    color: '#888',
     fontSize: 14,
-    fontWeight: '500',
+    marginBottom: 3,
+    fontFamily: 'monospace',
   },
-  streakMain: {
-    alignItems: 'center',
+  reviewDate: {
+    color: '#666',
+    fontSize: 13,
+    fontFamily: 'monospace',
   },
-  streakNumber: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: 'bold',
-    marginTop: 6,
-    marginBottom: 2,
-  },
-  streakLabel: {
+  reviewText: {
     color: '#ccc',
-    fontSize: 8,
-    fontWeight: '500',
+    fontSize: 14,
+    lineHeight: 19,
+    fontFamily: 'monospace',
+    fontStyle: 'italic',
+    marginTop: 8,
+    paddingRight: 16,
   },
+  reviewDivider: {
+    height: 1,
+    backgroundColor: '#222',
+    marginTop: 16,
+    marginHorizontal: 16,
+  },
+  emptyStateContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 120,
+    minHeight: 400,
+  },
+  emptyStateTitle: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '500',
+    fontFamily: 'monospace',
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  emptyStateSubtitle: {
+    color: '#ccc',
+    fontSize: 12,
+    fontFamily: 'monospace',
+    textAlign: 'center',
+    paddingHorizontal: 16,
+  },
+  emptyActivityContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 40,
+    paddingHorizontal: 20,
+  },
+  emptyActivityText: {
+    color: '#666',
+    fontSize: 20,
+    fontWeight: '600',
+    fontFamily: 'monospace',
+    textAlign: 'center',
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  emptyActivitySubtext: {
+    color: '#555',
+    fontSize: 12,
+    fontFamily: 'monospace',
+    textAlign: 'center',
+    lineHeight: 16,
+  },
+  // Options Modal Styles
+  optionsModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'flex-end',
+  },
+  optionsModalContainer: {
+    backgroundColor: '#1a1a1a',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingBottom: 40,
+    paddingTop: 20,
+  },
+  optionsItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    borderBottomWidth: 0.5,
+    borderBottomColor: '#333',
+  },
+  optionsText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '500',
+    marginLeft: 12,
+    fontFamily: 'monospace',
+  },
+  cancelButton: {
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    alignItems: 'center',
+    marginTop: 8,
+  },
+  cancelButtonText: {
+    color: '#FF3B30',
+    fontSize: 16,
+    fontWeight: '600',
+    fontFamily: 'monospace',
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  loadingText: {
+    color: '#ccc',
+    fontSize: 16,
+    fontFamily: 'monospace',
+  },
+
 });
 
 export default ProfileScreen; 

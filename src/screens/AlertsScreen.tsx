@@ -287,7 +287,7 @@ export const AlertsScreen: React.FC<AlertsScreenProps> = ({ onTabPress }) => {
               {item.user.verified && (
                   <MaterialCommunityIcons name="check-circle" size={16} color="#1DA1F2" style={styles.verifiedIcon} />
               )}
-              <Text style={styles.username}>@{item.user.username}</Text>
+              <Text style={styles.username}>@{item.user.username.replace(/^@/, '')}</Text>
               <Text style={styles.timestamp}> · {item.timestamp}</Text>
               </View>
               {isFollow && (

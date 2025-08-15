@@ -19,7 +19,10 @@ const GenresScreen: React.FC<GenresScreenProps> = ({ navigation }) => {
     if (movie.genre) {
       const genres = movie.genre.split(', ');
       genres.forEach(genre => {
-        genreCounts[genre] = (genreCounts[genre] || 0) + 1;
+        const trimmedGenre = genre.trim();
+        if (trimmedGenre) {
+          genreCounts[trimmedGenre] = (genreCounts[trimmedGenre] || 0) + 1;
+        }
       });
     }
   });
@@ -54,7 +57,7 @@ const GenresScreen: React.FC<GenresScreenProps> = ({ navigation }) => {
             </View>
             <Text style={styles.headerMainText}>Your Genres</Text>
             <Text style={styles.headerSubText}>
-              Discover your movie taste patterns and favorite genres from your watched collection
+              Discover your favorite movie genres and the types of films you love to watch
             </Text>
             <View style={styles.statsContainer}>
               <View style={styles.statItem}>
@@ -101,76 +104,41 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingTop: 60,
     paddingBottom: 16,
     backgroundColor: '#000',
     borderBottomWidth: 1,
-    borderBottomColor: '#333',
+    borderBottomColor: '#222',
   },
   backButton: {
-    padding: 8,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   headerTitle: {
     color: '#fff',
     fontSize: 18,
-    fontWeight: 'bold',
+    fontWeight: '600',
+    flex: 1,
+    fontFamily: 'monospace',
+    marginLeft: 16,
   },
   headerSpacer: {
     width: 40,
   },
   content: {
     flex: 1,
-    padding: 16,
-    paddingBottom: 100, // Add space for bottom navigation
   },
-  analyticsSection: {
-    marginBottom: 24,
-    backgroundColor: '#111',
-    borderRadius: 8,
-    padding: 16,
-    borderWidth: 0.5,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-  },
-  topList: {
-    gap: 8,
-  },
-  topListItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    backgroundColor: '#1A1A1A',
-    borderRadius: 6,
-    borderWidth: 0.5,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-  },
-  topListRank: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: 'bold',
-    width: 30,
-  },
-  topListName: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '500',
-    flex: 1,
-  },
-  topListCount: {
-    color: '#ccc',
-    fontSize: 12,
-    fontWeight: '500',
-  },
-  // Header Section Styles
   headerSection: {
     backgroundColor: '#111',
-    borderRadius: 8,
-    padding: 20,
-    marginBottom: 16,
-    borderWidth: 0.5,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
+    paddingHorizontal: 16,
+    paddingVertical: 24,
+    borderBottomWidth: 1,
+    borderBottomColor: '#222',
   },
   headerContent: {
     alignItems: 'center',
@@ -180,28 +148,34 @@ const styles = StyleSheet.create({
     height: 64,
     borderRadius: 32,
     backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    alignItems: 'center',
     justifyContent: 'center',
+    alignItems: 'center',
     marginBottom: 16,
   },
   headerMainText: {
     color: '#fff',
     fontSize: 24,
-    fontWeight: 'bold',
-    textAlign: 'center',
+    fontWeight: '600',
+    fontFamily: 'monospace',
     marginBottom: 8,
   },
   headerSubText: {
-    color: '#ccc',
-    fontSize: 14,
+    color: '#888',
+    fontSize: 16,
+    fontFamily: 'monospace',
     textAlign: 'center',
-    lineHeight: 20,
-    marginBottom: 20,
+    marginBottom: 24,
+    lineHeight: 22,
   },
   statsContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: '#1A1A1A',
+    borderRadius: 12,
+    paddingHorizontal: 24,
+    paddingVertical: 16,
+    borderWidth: 1,
+    borderColor: '#333',
   },
   statItem: {
     alignItems: 'center',
@@ -209,26 +183,65 @@ const styles = StyleSheet.create({
   },
   statNumber: {
     color: '#fff',
-    fontSize: 20,
-    fontWeight: 'bold',
-    marginBottom: 4,
+    fontSize: 24,
+    fontWeight: '600',
+    fontFamily: 'monospace',
   },
   statLabel: {
-    color: '#ccc',
+    color: '#888',
     fontSize: 12,
-    fontWeight: '500',
+    fontFamily: 'monospace',
+    marginTop: 4,
   },
   statDivider: {
     width: 1,
-    height: 30,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    height: 40,
+    backgroundColor: '#333',
     marginHorizontal: 16,
   },
+  analyticsSection: {
+    paddingHorizontal: 16,
+    paddingVertical: 20,
+  },
   sectionTitle: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: 'bold',
+    color: '#666',
+    fontSize: 12,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+    fontFamily: 'monospace',
     marginBottom: 16,
+  },
+  topList: {
+    gap: 12,
+  },
+  topListItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#111',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#333',
+  },
+  topListRank: {
+    color: '#666',
+    fontSize: 14,
+    fontWeight: '600',
+    fontFamily: 'monospace',
+    width: 40,
+  },
+  topListName: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '500',
+    fontFamily: 'monospace',
+    flex: 1,
+  },
+  topListCount: {
+    color: '#888',
+    fontSize: 14,
+    fontFamily: 'monospace',
   },
 });
 
