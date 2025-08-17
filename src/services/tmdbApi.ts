@@ -52,6 +52,12 @@ export const getImageUrl = (path: string, size: string, type: 'poster' | 'backdr
     return null;
   }
   
+  // If path is already a full URL, return it as is
+  if (path.startsWith('http')) {
+    console.log('TMDB API Debug - Path is already a full URL:', path);
+    return path;
+  }
+  
   // Ensure path starts with '/' if it doesn't already
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
   const fullUrl = `${IMAGE_BASE_URL}/${size}${cleanPath}`;
@@ -92,9 +98,38 @@ const formatPerson = (person: any) => ({
   profile: getImageUrl(person.profile_path, IMAGE_SIZES.profile.medium),
   popularity: person.popularity,
   knownForTitles: Array.isArray(person.known_for)
+
+
     ? person.known_for.slice(0, 2).map((work: any) => work.title || work.name).filter(Boolean)
     : [],
 });
+
+
+
+// Helper function to find movie ID by title (for debugging)
+export const findMovieIdByTitle = async (title: string) => {
+  try {
+    console.log(`TMDB API - Finding ID for movie: "${title}"`);
+    const result = await searchMovies(title, 1);
+    
+    if (result.movies.length > 0) {
+      const movie = result.movies[0];
+      console.log(`TMDB API - Found movie ID: ${movie.id} for "${movie.title}" (${movie.year})`);
+      return {
+        id: movie.id,
+        title: movie.title,
+        year: movie.year,
+        poster: movie.poster
+      };
+    } else {
+      console.log(`TMDB API - No movies found for "${title}"`);
+      return null;
+    }
+  } catch (error) {
+    console.error('TMDB API - Error finding movie ID:', error);
+    return null;
+  }
+};
 
 // Helper function to format TV show data
 const formatTVShow = (show: any) => ({

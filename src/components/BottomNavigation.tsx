@@ -14,9 +14,8 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
   const tabs = [
     { id: 'home', label: 'Home', icon: 'home' as const },
     { id: 'search', label: 'Search', icon: 'search' as const },
-    { id: 'plus', label: 'Log', icon: 'add' as const, isPlus: true },
     { id: 'library', label: 'Library', icon: 'bookmark' as const },
-    { id: 'profile', label: 'Profile', icon: 'person' as const },
+    { id: 'plus', label: 'Log', icon: 'add' as const, isPlus: true },
   ];
 
   return (

@@ -59,44 +59,29 @@ const ReviewsScreen: React.FC<ReviewsScreenProps> = ({ route }) => {
   const [commentText, setCommentText] = useState('');
   const [isCommentExpanded, setIsCommentExpanded] = useState(false);
   const [commentRating, setCommentRating] = useState<'loved' | 'liked' | 'disliked' | null>(null);
-  const { addToLibrary, addReview, removeReview, addComment, removeComment, reviews: firebaseReviews, comments: firebaseComments } = useLibrary();
+  const { addToLibrary, addReview, removeReview, reviews: firebaseReviews } = useLibrary();
 
   // Use Firebase reviews and comments instead of mock data
   const [reviews, setReviews] = useState<Review[]>([]);
 
-  // Load Firebase reviews and comments for this movie
+  // Load Firebase reviews for this movie
   useEffect(() => {
     const movieReviews = firebaseReviews
       ?.filter(review => review.movieId === movieId)
       .map(review => ({
         id: review.id,
-        reviewer: userProfile?.displayName || userProfile?.username || 'User',
-        username: userProfile?.username || 'user',
+        reviewer: review.displayName || review.username || 'User',
+        username: review.username || 'user',
         rating: review.rating,
         date: new Date(review.dateAdded).toLocaleDateString(),
         text: review.reviewText,
         helpful: 0,
-        avatar: profilePictureUri || '',
+        avatar: review.userAvatar || '',
         fromFriends: false,
       })) || [];
 
-    const movieComments = firebaseComments
-      ?.filter(comment => comment.movieId === movieId)
-      .map(comment => ({
-        id: comment.id,
-        reviewer: comment.displayName || comment.username || 'User',
-        username: comment.username || 'user',
-        rating: comment.rating || null,
-        date: new Date(comment.dateAdded).toLocaleDateString(),
-        text: comment.commentText,
-        helpful: 0,
-        avatar: comment.userAvatar || '',
-        fromFriends: false,
-      })) || [];
-
-    // Combine reviews and comments, with reviews first
-    setReviews([...movieReviews, ...movieComments]);
-  }, [firebaseReviews, firebaseComments, movieId, userProfile, profilePictureUri]);
+    setReviews(movieReviews);
+  }, [firebaseReviews, movieId]);
 
   const handleBackPress = () => {
     navigation.goBack();
@@ -106,35 +91,23 @@ const ReviewsScreen: React.FC<ReviewsScreenProps> = ({ route }) => {
 
   const handleSubmitComment = async () => {
     if (commentText.trim()) {
-      const commentId = `${movieId}-comment-${Date.now()}`;
-      
-      // Add to local state immediately for instant feedback
-      const newReview = {
-        id: commentId,
-        reviewer: userProfile?.displayName || userProfile?.username || 'User',
-        username: userProfile?.username || 'user',
-        rating: commentRating,
-        date: 'Just now',
-        text: commentText,
-        helpful: 0,
-        avatar: profilePictureUri || '',
-        fromFriends: false,
-      };
-      setReviews([newReview, ...reviews]);
+      const reviewId = `${movieId}-review-${Date.now()}`;
       
       // Clear the form immediately
       setCommentText('');
       setCommentRating(null);
       setIsCommentExpanded(false);
       
-      // Save to Firebase in the background (non-blocking)
-      addComment({
-        id: commentId,
+      console.log('ReviewsScreen - Adding review for movie:', movieTitle, 'with rating:', commentRating);
+      
+      // Save to Firebase as a review under the user's "reviews" field
+      addReview({
+        id: reviewId,
         movieId: movieId,
         movieTitle: movieTitle,
         moviePoster: moviePoster || '',
-        commentText: commentText,
-        rating: commentRating || null,
+        reviewText: commentText,
+        rating: commentRating || 'liked', // Default to 'liked' if no rating selected
         dateAdded: new Date().toISOString(),
         userId: userProfile?.uid || '',
         username: userProfile?.username || 'user',
@@ -145,12 +118,14 @@ const ReviewsScreen: React.FC<ReviewsScreenProps> = ({ route }) => {
         movieRuntime: movieRuntime || '',
         movieGenre: movieGenre || '',
       }).catch(error => {
-        console.error('Error saving comment to Firebase:', error);
-        // Optionally show an error message to the user
+        console.error('Error saving review to Firebase:', error);
+        Alert.alert('Error', 'Failed to save review. Please try again.');
       });
       
-      // If user also selected a rating, mark as watched and add to library (also non-blocking)
+      // If user included a rating, also mark the movie as watched in their library
       if (commentRating) {
+        console.log('ReviewsScreen - Marking movie as watched with rating:', commentRating);
+        
         addToLibrary({
           id: movieId,
           title: movieTitle,
@@ -165,27 +140,6 @@ const ReviewsScreen: React.FC<ReviewsScreenProps> = ({ route }) => {
           rating: commentRating,
         }).catch(error => {
           console.error('Error adding movie to library:', error);
-        });
-
-        // Also add to reviews collection for the Reviews tab
-        addReview({
-          id: `${movieId}-review-${Date.now()}`,
-          movieId: movieId,
-          movieTitle: movieTitle,
-          moviePoster: moviePoster || '',
-          reviewText: commentText,
-          rating: commentRating,
-          dateAdded: new Date().toISOString(),
-          userId: userProfile?.uid || '',
-          username: userProfile?.username || 'user',
-          displayName: userProfile?.displayName || userProfile?.username || 'User',
-          userAvatar: profilePictureUri || '',
-          movieYear: movieYear || '',
-          movieDirector: movieDirector || '',
-          movieRuntime: movieRuntime || '',
-          movieGenre: Array.isArray(movieGenre) ? movieGenre : movieGenre || '',
-        }).catch(error => {
-          console.error('Error adding review to Firebase:', error);
         });
       }
     }
@@ -238,8 +192,8 @@ const ReviewsScreen: React.FC<ReviewsScreenProps> = ({ route }) => {
 
   const handleDeleteReview = async (reviewId: string) => {
     Alert.alert(
-      'Delete Comment',
-      'Are you sure you want to delete this comment? This action cannot be undone.',
+      'Delete Review',
+      'Are you sure you want to delete this review? This action cannot be undone.',
       [
         {
           text: 'Cancel',
@@ -252,13 +206,8 @@ const ReviewsScreen: React.FC<ReviewsScreenProps> = ({ route }) => {
             // Remove from local state
             setReviews(reviews.filter(review => review.id !== reviewId));
             
-            // Check if it's a comment (starts with movieId-comment-) or a review
-            if (reviewId.includes('-comment-')) {
-              await removeComment(reviewId);
-            } else {
-              // It's a review with rating
-              await removeReview(reviewId);
-            }
+            // Remove the review from Firebase
+            await removeReview(reviewId);
           },
         },
       ]
@@ -284,7 +233,7 @@ const ReviewsScreen: React.FC<ReviewsScreenProps> = ({ route }) => {
           <Ionicons name="arrow-back" size={24} color="white" />
         </TouchableOpacity>
         <View style={styles.headerContent}>
-          <Text style={styles.headerTitle}>Comments</Text>
+          <Text style={styles.headerTitle}>Reviews</Text>
           <Text style={styles.movieTitle}>{movieTitle}</Text>
         </View>
         <View style={styles.headerSpacer} />
@@ -310,47 +259,17 @@ const ReviewsScreen: React.FC<ReviewsScreenProps> = ({ route }) => {
             style={styles.commentButton}
             onPress={handleExpandComment}
           >
-            <Text style={styles.commentButtonText}>Add a comment...</Text>
+            <Text style={styles.commentButtonText}>Add a review...</Text>
           </TouchableOpacity>
         ) : (
           <>
-            {/* Rating Selector above the comment box */}
-            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12, gap: 8, alignSelf: 'flex-start' }}>
-              {['loved', 'liked', 'disliked'].map((rating) => (
-                <TouchableOpacity
-                  key={rating}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    borderRadius: 6,
-                    paddingVertical: 12,
-                    paddingHorizontal: 16,
-                    borderWidth: 1,
-                    borderColor: commentRating === rating ? '#fff' : '#444', // White border when selected
-                    backgroundColor: commentRating === rating ? '#222' : '#181818',
-                    marginRight: 8,
-                  }}
-                  onPress={() => setCommentRating(rating as 'loved' | 'liked' | 'disliked')}
-                >
-                  <Ionicons
-                    name={rating === 'loved' ? 'heart' : rating === 'liked' ? 'thumbs-up' : 'thumbs-down'}
-                    size={16}
-                    color={commentRating === rating ? '#fff' : (rating === 'loved' ? '#FF6B6B' : rating === 'liked' ? '#4ECDC4' : '#95A5A6')}
-                    style={{ marginRight: 4 }}
-                  />
-                  <Text style={{ color: commentRating === rating ? '#fff' : '#888', fontWeight: '500', fontSize: 13, textTransform: 'capitalize' }}>
-                    {rating.charAt(0).toUpperCase() + rating.slice(1)}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
             <View style={[styles.commentInputWrapper, { minHeight: 120, alignItems: 'stretch' }]}> 
               <TextInput
                 style={[
                   styles.commentInput,
                   { minHeight: 80, maxHeight: 180, fontSize: 16, paddingVertical: 16, textAlignVertical: 'top' }
                 ]}
-                placeholder="Write your comment..."
+                placeholder="Write your review..."
                 placeholderTextColor="#666"
                 value={commentText}
                 onChangeText={setCommentText}

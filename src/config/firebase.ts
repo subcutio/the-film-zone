@@ -1,4 +1,4 @@
-import { initializeApp, getApps } from 'firebase/app';
+import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 
@@ -13,18 +13,8 @@ const firebaseConfig = {
   measurementId: "G-ZE2CG3L6RX"
 };
 
-// Initialize Firebase with error handling
-let app;
-try {
-  if (getApps().length === 0) {
-    app = initializeApp(firebaseConfig);
-  } else {
-    app = getApps()[0];
-  }
-} catch (error) {
-  // If initialization fails, try to get existing app
-  app = getApps()[0];
-}
+// Initialize Firebase
+const app = initializeApp(firebaseConfig);
 
 // Initialize Firebase services
 export const auth = getAuth(app);

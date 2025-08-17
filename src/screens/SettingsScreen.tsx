@@ -28,9 +28,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onOpenEd
   
   // Settings state
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
-  const [darkModeEnabled, setDarkModeEnabled] = useState(true);
-  const [autoPlayEnabled, setAutoPlayEnabled] = useState(false);
-  const [dataSaverEnabled, setDataSaverEnabled] = useState(false);
 
   const handleLogout = () => {
     Alert.alert(
@@ -124,29 +121,48 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onOpenEd
             'person-outline',
             'Edit Profile',
             'Change your profile information',
-            onOpenEditProfile
+            () => {
+              console.log('Edit Profile button pressed in SettingsScreen');
+              if (onOpenEditProfile) {
+                onOpenEditProfile();
+              } else {
+                console.log('onOpenEditProfile is undefined');
+              }
+            }
+          )}
+
+        </View>
+
+        {/* Data Management */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>DATA MANAGEMENT</Text>
+          {renderSettingItem(
+            'cloud-upload-outline',
+            'Export Data',
+            'Download your movie data',
+            () => navigation.navigate('DataManagement' as never)
           )}
           {renderSettingItem(
-            'lock-closed-outline',
-            'Privacy',
-            'Manage your privacy settings',
-            () => console.log('Privacy pressed')
+            'cloud-download-outline',
+            'Import Data',
+            'Import movies from other apps',
+            () => navigation.navigate('DataManagement' as never)
           )}
           {renderSettingItem(
-            'shield-checkmark-outline',
-            'Security',
-            'Password and security settings',
-            () => console.log('Security pressed')
+            'trash-outline',
+            'Clear All Data',
+            'Remove all your movie data',
+            () => navigation.navigate('DataManagement' as never)
           )}
         </View>
 
-        {/* App Settings Section */}
+        {/* Preferences */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>APP SETTINGS</Text>
+          <Text style={styles.sectionTitle}>PREFERENCES</Text>
           {renderSettingItem(
             'notifications-outline',
             'Notifications',
-            'Manage notification preferences',
+            'Reminders and updates',
             undefined,
             true,
             notificationsEnabled,
@@ -154,67 +170,18 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onOpenEd
             false
           )}
           {renderSettingItem(
-            'moon-outline',
-            'Dark Mode',
-            'Use dark theme',
+            'sync-outline',
+            'Auto-Sync',
+            'Automatically sync your data',
             undefined,
             true,
-            darkModeEnabled,
-            setDarkModeEnabled,
-            false
-          )}
-          {renderSettingItem(
-            'play-outline',
-            'Auto-play Videos',
-            'Automatically play videos in feed',
-            undefined,
             true,
-            autoPlayEnabled,
-            setAutoPlayEnabled,
-            false
-          )}
-          {renderSettingItem(
-            'cellular-outline',
-            'Data Saver',
-            'Reduce data usage',
-            undefined,
-            true,
-            dataSaverEnabled,
-            setDataSaverEnabled,
+            () => console.log('Auto-sync toggled'),
             false
           )}
         </View>
 
-        {/* Support Section */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>SUPPORT</Text>
-          {renderSettingItem(
-            'help-circle-outline',
-            'Help Center',
-            'Get help and support',
-            () => console.log('Help Center pressed')
-          )}
-          {renderSettingItem(
-            'document-text-outline',
-            'Terms of Service',
-            'Read our terms of service',
-            () => console.log('Terms of Service pressed')
-          )}
-          {renderSettingItem(
-            'shield-outline',
-            'Privacy Policy',
-            'Read our privacy policy',
-            () => console.log('Privacy Policy pressed')
-          )}
-          {renderSettingItem(
-            'mail-outline',
-            'Contact Us',
-            'Get in touch with our team',
-            () => console.log('Contact Us pressed')
-          )}
-        </View>
-
-        {/* Account Section */}
+        {/* Account */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>ACCOUNT</Text>
           {renderSettingItem(
@@ -230,7 +197,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onOpenEd
           {renderSettingItem(
             'trash-outline',
             'Delete Account',
-            'Permanently delete your account',
+            'Permanently delete your account and data',
             handleDeleteAccount,
             false,
             undefined,
@@ -239,13 +206,35 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onOpenEd
           )}
         </View>
 
-        {/* App Info */}
+        {/* Support */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>SUPPORT</Text>
+          {renderSettingItem(
+            'mail-outline',
+            'Contact Us',
+            'Get in touch with our team',
+            () => navigation.navigate('ContactUs' as never)
+          )}
+        </View>
+
+        {/* Legal */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>LEGAL</Text>
+          {renderSettingItem(
+            'document-text-outline',
+            'Terms & Conditions',
+            'Read our terms of service',
+            () => navigation.navigate('Terms' as never)
+          )}
+        </View>
+
+        {/* About */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>ABOUT</Text>
           {renderSettingItem(
             'information-circle-outline',
             'App Version',
-            'The Film Zone v1.0.0',
+            'Movie Vault v1.0.0',
             undefined,
             false,
             undefined,
@@ -323,6 +312,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
   },
   settingTextContainer: {
     flex: 1,

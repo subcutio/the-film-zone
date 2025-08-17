@@ -16,6 +16,7 @@ import {
 import BottomSheet, { BottomSheetView, BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { auth } from '../config/firebase';
 
 interface WatchedBottomSheetProps {
   isVisible: boolean;
@@ -25,7 +26,12 @@ interface WatchedBottomSheetProps {
   selectedRating?: 'loved' | 'liked' | 'disliked';
   movieTitle: string;
   moviePoster?: string;
+  movieYear?: string;
+  movieDirector?: string;
+  movieGenre?: string;
+  movieRuntime?: string;
   mode?: 'rating' | 'review';
+  movieId?: string;
 }
 
 export interface RatingDetails {
@@ -66,12 +72,16 @@ export const WatchedBottomSheet: React.FC<WatchedBottomSheetProps> = ({
   selectedRating,
   movieTitle,
   moviePoster,
+  movieYear,
+  movieDirector,
+  movieGenre,
+  movieRuntime,
   mode = 'rating',
+  movieId,
 }) => {
   const bottomSheetRef = useRef<BottomSheet>(null);
   const [watchedWith, setWatchedWith] = useState<string>('');
   const [watchDate, setWatchDate] = useState<Date>(new Date());
-  const [recommendations, setRecommendations] = useState<string>('');
   const [taggedFriend, setTaggedFriend] = useState<string>('');
   const [showComparison, setShowComparison] = useState(false);
   const [comparisonMovie, setComparisonMovie] = useState<{id: string, title: string, poster: string} | null>(null);
@@ -112,6 +122,8 @@ export const WatchedBottomSheet: React.FC<WatchedBottomSheetProps> = ({
   const [watchedCount, setWatchedCount] = useState(0);
   // Add wouldRecommend state back
   const [wouldRecommend, setWouldRecommend] = useState<'loved' | 'liked' | 'disliked' | undefined>(undefined);
+  // Add review text state
+
   // Remove watchLists state
   // const [watchLists, setWatchLists] = useState<string[]>([]);
   const [noDateSelected, setNoDateSelected] = useState(false);
@@ -119,6 +131,9 @@ export const WatchedBottomSheet: React.FC<WatchedBottomSheetProps> = ({
 
   const scrollViewRef = useRef<ScrollView>(null);
   const reviewInputRef = useRef<any>(null);
+  
+  // Use the LibraryContext
+
 
   // Reset scroll position when modal becomes visible
   useEffect(() => {
@@ -242,7 +257,6 @@ export const WatchedBottomSheet: React.FC<WatchedBottomSheetProps> = ({
   const resetFields = () => {
     setWatchedWith('');
     setWatchDate(new Date());
-    setRecommendations('');
     setTaggedFriend('');
     setReviewPosted(false);
     setReviewRating(null);
@@ -251,6 +265,7 @@ export const WatchedBottomSheet: React.FC<WatchedBottomSheetProps> = ({
     setShowDateConfirmation(false);
     setSelectedLists([]);
     setWouldRecommend(undefined);
+
     setNoDateSelected(false);
   };
 
@@ -306,36 +321,39 @@ export const WatchedBottomSheet: React.FC<WatchedBottomSheetProps> = ({
     }
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     // Ensure we have a watchedWith value
     const finalWatchedWith = watchedWith || 'alone';
     
-    console.log('Bottom sheet - handleSave called');
-    console.log('Bottom sheet - recommendations value:', recommendations);
-    console.log('Bottom sheet - recommendations length:', recommendations.length);
-    console.log('Bottom sheet - recommendations trimmed:', recommendations.trim());
-    console.log('Bottom sheet - recommendations trimmed length:', recommendations.trim().length);
+    console.log('RatingDetailsBottomSheet - handleSave called');
+    console.log('RatingDetailsBottomSheet - mode:', mode);
+    console.log('RatingDetailsBottomSheet - reviewPosted:', reviewPosted);
+
     
     const details: RatingDetails = {
       watchedWith: finalWatchedWith,
       ...(hasSelectedDate ? { watchDate } : {}),
-      recommendations,
+      recommendations: '', // No review text
       taggedFriend: finalWatchedWith === 'tag' ? taggedFriend : '',
       selectedLists,
       reviewRating: selectedRating || reviewRating || undefined,
       ...(wouldRecommend !== undefined ? { wouldRecommend } : {}),
     };
 
+    console.log('RatingDetailsBottomSheet - Final details object:', details);
+
+
+
     // Always call onSave for rating mode
     if (mode === 'rating') {
-      console.log('Bottom sheet - Calling onSave for rating mode');
+      console.log('RatingDetailsBottomSheet - Calling onSave for rating mode');
       onSave(details);
     } else if (mode === 'review' && !reviewPosted) {
-      console.log('Bottom sheet - Setting reviewPosted to true');
+      console.log('RatingDetailsBottomSheet - Setting reviewPosted to true');
       setReviewPosted(true);
       // Don't close yet, show follow-up options
     } else {
-      console.log('Bottom sheet - Calling onSave for other mode');
+      console.log('RatingDetailsBottomSheet - Calling onSave for other mode');
       onSave(details);
     }
   };
@@ -343,7 +361,6 @@ export const WatchedBottomSheet: React.FC<WatchedBottomSheetProps> = ({
   // Check if any field has been completed
   const isAnyFieldCompleted = () => {
     return watchedWith !== '' || 
-           recommendations.trim() !== '' ||
            (watchedWith && watchedWith === 'tag' && taggedFriend.trim() !== '') ||
            (mode === 'review' && reviewRating !== null) ||
            hasSelectedDate ||
@@ -601,7 +618,7 @@ export const WatchedBottomSheet: React.FC<WatchedBottomSheetProps> = ({
             {/* Rating Selection for Review Mode */}
             {mode === 'review' && (
               <View style={styles.section}>
-                <Text style={styles.sectionTitle}>How did you feel about it?</Text>
+                <Text style={styles.sectionTitle}>Rating</Text>
                 <View style={styles.ratingButtonsContainer}>
                   <TouchableOpacity
                     style={[
@@ -666,78 +683,74 @@ export const WatchedBottomSheet: React.FC<WatchedBottomSheetProps> = ({
               </View>
             )}
 
-            {/* Recommend Section */}
+            {/* Rating Section */}
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Recommend</Text>
+              <Text style={styles.sectionTitle}>Rating</Text>
               <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
                 <TouchableOpacity
                   style={[
                     styles.optionButton,
+                    styles.recommendButton,
                     wouldRecommend === 'loved' && styles.optionButtonSelected
                   ]}
                   onPress={() => setWouldRecommend('loved')}
                 >
+                  <Ionicons 
+                    name="heart" 
+                    size={16} 
+                    color={wouldRecommend === 'loved' ? '#fff' : '#888'} 
+                    style={{ marginRight: 6 }}
+                  />
                   <Text style={[
                     styles.optionText,
+                    styles.recommendButtonText,
                     wouldRecommend === 'loved' && styles.optionTextSelected
                   ]}>Loved</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[
                     styles.optionButton,
+                    styles.recommendButton,
                     wouldRecommend === 'liked' && styles.optionButtonSelected
                   ]}
                   onPress={() => setWouldRecommend('liked')}
                 >
+                  <Ionicons 
+                    name="thumbs-up" 
+                    size={16} 
+                    color={wouldRecommend === 'liked' ? '#fff' : '#888'} 
+                    style={{ marginRight: 6 }}
+                  />
                   <Text style={[
                     styles.optionText,
+                    styles.recommendButtonText,
                     wouldRecommend === 'liked' && styles.optionTextSelected
                   ]}>Liked</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[
                     styles.optionButton,
+                    styles.recommendButton,
                     wouldRecommend === 'disliked' && styles.optionButtonSelected
                   ]}
                   onPress={() => setWouldRecommend('disliked')}
                 >
+                  <Ionicons 
+                    name="thumbs-down" 
+                    size={16} 
+                    color={wouldRecommend === 'disliked' ? '#fff' : '#888'} 
+                    style={{ marginRight: 6 }}
+                  />
                   <Text style={[
                     styles.optionText,
+                    styles.recommendButtonText,
                     wouldRecommend === 'disliked' && styles.optionTextSelected
                   ]}>Disliked</Text>
                 </TouchableOpacity>
               </View>
             </View>
 
-            {/* Review Section */}
-            <View style={styles.section}>
-                              <Text style={styles.sectionTitle}>Write your review</Text>
-              <BottomSheetTextInput
-                ref={reviewInputRef}
-                style={styles.recommendationsInput}
-                placeholder="Write your review here... Share what you loved, what surprised you, or what didn't work for you. This will appear in your Reviews tab."
-                placeholderTextColor="#666"
-                value={recommendations}
-                onChangeText={(text) => {
-                  console.log('Text input changed:', text);
-                  console.log('Text length:', text.length);
-                  setRecommendations(text);
-                }}
-                multiline
-                numberOfLines={4}
-                onFocus={() => {
-                  console.log('Text input focused');
-                  setTimeout(() => {
-                    scrollViewRef.current?.scrollToEnd({ animated: true });
-                  }, 100);
-                }}
-                onContentSizeChange={() => {
-                  setTimeout(() => {
-                    scrollViewRef.current?.scrollToEnd({ animated: true });
-                  }, 100);
-                }}
-              />
-            </View>
+
 
             {/* Follow-up Section - Only show after posting review */}
             {mode === 'review' && reviewPosted && (
@@ -768,7 +781,10 @@ export const WatchedBottomSheet: React.FC<WatchedBottomSheetProps> = ({
                 styles.saveButton, 
                 styles.saveButtonActive
               ]} 
-              onPress={handleSave}
+              onPress={() => {
+                console.log('RatingDetailsBottomSheet - Save button pressed!');
+                handleSave();
+              }}
             >
               <Text style={[
                 styles.saveButtonText,
@@ -1382,5 +1398,27 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     fontFamily: 'monospace',
+  },
+  recommendButton: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+    paddingHorizontal: 16,
+  },
+  recommendButtonText: {
+    textAlign: 'left',
+  },
+  reviewInput: {
+    backgroundColor: '#1A1A1A',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#333',
+    padding: 16,
+    color: '#fff',
+    fontSize: 14,
+    fontFamily: 'monospace',
+    textAlignVertical: 'top',
+    minHeight: 100,
+    maxHeight: 200,
   },
 }); 

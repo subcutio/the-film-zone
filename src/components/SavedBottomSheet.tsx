@@ -334,7 +334,7 @@ export const SavedBottomSheet: React.FC<SavedBottomSheetProps> = ({
             {/* Save Button */}
             <View style={styles.saveButtonContainer}>
               <TouchableOpacity style={styles.saveButton} onPress={handleSave}>
-                <Text style={styles.saveButtonText}>Save Movie</Text>
+                <Text style={styles.saveButtonText}>SAVE</Text>
               </TouchableOpacity>
             </View>
           </ScrollView>
@@ -378,13 +378,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginBottom: 8,
+    marginBottom: 4,
   },
   ratingText: {
     fontSize: 16,
     fontWeight: '600',
     fontFamily: 'monospace',
     textTransform: 'uppercase',
+    color: '#fff',
   },
   movieTitle: {
     color: '#fff',
@@ -417,14 +418,15 @@ const styles = StyleSheet.create({
   listButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
     paddingVertical: 12,
     paddingHorizontal: 16,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: '#444',
-    backgroundColor: 'transparent',
+    borderColor: '#555',
+    backgroundColor: '#1A1A1A',
     minWidth: 100,
+    marginRight: 8,
+    marginBottom: 8,
   },
   listButtonContent: {
     flexDirection: 'row',
@@ -435,17 +437,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   listButtonSelected: {
-    backgroundColor: '#222',
-    borderColor: '#444',
+    backgroundColor: '#333',
+    borderColor: '#fff',
   },
   listButtonText: {
-    color: '#888',
+    color: '#ccc',
     fontSize: 14,
     fontWeight: '500',
     fontFamily: 'monospace',
   },
   listButtonTextSelected: {
     color: '#fff',
+    fontWeight: '600',
   },
   customListContainer: {
     marginTop: 12,
@@ -504,13 +507,14 @@ const styles = StyleSheet.create({
     borderColor: '#444',
   },
   priorityButtonText: {
-    color: '#888',
+    color: '#ccc',
     fontSize: 14,
     fontWeight: '500',
     fontFamily: 'monospace',
   },
   priorityButtonTextSelected: {
     color: '#fff',
+    fontWeight: '600',
   },
   optionsGrid: {
     flexDirection: 'row',
@@ -518,36 +522,45 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   optionButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingVertical: 12,
     paddingHorizontal: 16,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: '#444',
-    backgroundColor: 'transparent',
+    borderColor: '#555',
+    backgroundColor: '#1A1A1A',
+    minWidth: 100,
+    marginRight: 8,
+    marginBottom: 8,
   },
   optionButtonSelected: {
     backgroundColor: '#222',
-    borderColor: '#444',
+    borderColor: '#fff',
   },
   optionText: {
-    color: '#888',
+    color: '#ccc',
     fontSize: 14,
     fontWeight: '500',
     fontFamily: 'monospace',
   },
   optionTextSelected: {
     color: '#fff',
+    fontWeight: '600',
   },
   noteInput: {
-    backgroundColor: '#1A1A1A',
+    backgroundColor: '#181818',
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: '#333',
-    borderRadius: 6,
-    padding: 12,
+    padding: 16,
     color: '#fff',
     fontSize: 14,
     fontFamily: 'monospace',
-    minHeight: 80,
+    textAlignVertical: 'top',
+    minHeight: 100,
+    maxHeight: 200,
+    marginTop: 8,
   },
   tagsContainer: {
     flexDirection: 'row',
@@ -580,19 +593,21 @@ const styles = StyleSheet.create({
   },
   saveButton: {
     backgroundColor: '#fff',
+    marginHorizontal: 20,
+    marginVertical: 20,
     paddingVertical: 16,
     borderRadius: 6,
     alignItems: 'center',
-    marginHorizontal: 20,
-    marginVertical: 20,
     borderWidth: 1,
     borderColor: '#fff',
   },
   saveButtonText: {
     color: '#000',
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: '700',
     fontFamily: 'monospace',
+    textTransform: 'uppercase',
+    textAlign: 'center',
   },
 });
 

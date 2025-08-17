@@ -5,12 +5,17 @@ import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { MainScreen } from './src/screens/MainScreen';
 import { TrendingMoviesScreen } from './src/screens/TrendingMoviesScreen';
-import ReviewsScreen from './src/screens/ReviewsScreen';
+import CommentsScreen from './src/screens/CommentsScreen';
 import { ShareRecommendationScreen } from './src/screens/ShareRecommendationScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
+import { ContactUsScreen } from './src/screens/ContactUsScreen';
+import { TermsScreen } from './src/screens/TermsScreen';
+import { DataManagementScreen } from './src/screens/DataManagementScreen';
+
 import ProfileLibraryScreen from './src/screens/ProfileLibraryScreen';
 import { EditProfileScreen } from './src/screens/EditProfileScreen';
 import UserDeletionScreen from './src/screens/UserDeletionScreen';
+import MyReviewsScreen from './src/screens/MyReviewsScreen';
 import AuthScreen from './src/screens/AuthScreen';
 import OnboardingScreen from './src/screens/OnboardingScreen';
 
@@ -20,6 +25,8 @@ import { UserProfileProvider } from './src/context/UserProfileContext';
 import { FollowProvider } from './src/context/FollowContext';
 import { UsersProvider } from './src/context/UsersContext';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
+import { ReviewsProvider } from './src/context/ReviewsContext';
+
 import { ActivityIndicator, View, StyleSheet } from 'react-native';
 
 type RootStackParamList = {
@@ -27,7 +34,7 @@ type RootStackParamList = {
   Auth: { mode?: 'signin' | 'signup' };
   Main: undefined;
   TrendingMovies: undefined;
-  Reviews: {
+  Comments: {
     movieId: string;
     movieTitle: string;
     totalReviews: number;
@@ -41,7 +48,11 @@ type RootStackParamList = {
     initialTab: string;
   };
   EditProfile: undefined;
+  ContactUs: undefined;
+  Terms: undefined;
+  DataManagement: undefined;
   UserDeletion: undefined;
+  MyReviews: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList & { Settings: undefined }>();
@@ -115,12 +126,17 @@ function AppContent() {
           <>
             <Stack.Screen name="Main" component={MainScreen} />
             <Stack.Screen name="TrendingMovies" component={TrendingMoviesScreen} />
-            <Stack.Screen name="Reviews" component={ReviewsScreen} />
+            <Stack.Screen name="Comments" component={CommentsScreen} />
             <Stack.Screen name="ShareRecommendation" component={ShareRecommendationScreen} />
             <Stack.Screen name="Settings" component={SettingsScreen} />
+            <Stack.Screen name="ContactUs" component={ContactUsScreen} />
+            <Stack.Screen name="Terms" component={TermsScreen} />
+            <Stack.Screen name="DataManagement" component={DataManagementScreen} />
+
             <Stack.Screen name="ProfileLibrary" component={ProfileLibraryScreen} />
             <Stack.Screen name="EditProfile" component={EditProfileScreen} />
             <Stack.Screen name="UserDeletion" component={UserDeletionScreen} />
+            <Stack.Screen name="MyReviews" component={MyReviewsScreen} />
           </>
         ) : (
           // User is not authenticated OR hasn't completed onboarding - show onboarding/auth
@@ -142,11 +158,13 @@ export default function App() {
         <UserProfileProvider>
           <ProfileProvider>
             <LibraryProvider>
-              <FollowProvider>
-                <UsersProvider>
-                  <AppContent />
-                </UsersProvider>
-              </FollowProvider>
+              <ReviewsProvider>
+                <FollowProvider>
+                  <UsersProvider>
+                    <AppContent />
+                  </UsersProvider>
+                </FollowProvider>
+              </ReviewsProvider>
             </LibraryProvider>
           </ProfileProvider>
         </UserProfileProvider>

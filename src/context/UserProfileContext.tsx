@@ -52,6 +52,9 @@ export const UserProfileProvider: React.FC<UserProfileProviderProps> = ({ childr
         const unsubscribeProfile = onSnapshot(userRef, (doc) => {
           if (doc.exists()) {
             const data = doc.data();
+            console.log('UserProfileContext - Raw Firebase data:', data);
+            console.log('UserProfileContext - watchedMovies from Firebase:', data.watchedMovies);
+            console.log('UserProfileContext - watchedMovies length:', data.watchedMovies?.length || 0);
             setUserProfile({
               uid: user.uid,
               username: data.username || '',
@@ -79,6 +82,9 @@ export const UserProfileProvider: React.FC<UserProfileProviderProps> = ({ childr
               followedUsers: data.followedUsers || [],
               followers: data.followers || [],
             });
+            
+            console.log('UserProfileContext - Set userProfile with watchedMovies:', data.watchedMovies || []);
+            console.log('UserProfileContext - watchedMovies count in profile:', (data.watchedMovies || []).length);
           } else {
             // No profile found, create default
             setUserProfile({

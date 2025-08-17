@@ -23,7 +23,7 @@ import ActorsScreen from './ActorsScreen';
 import DecadesScreen from './DecadesScreen';
 import CompanionsScreen from './CompanionsScreen';
 import LeaderboardScreen from './LeaderboardScreen';
-import FriendLeaderboardScreen from './FriendLeaderboardScreen';
+
 import RatingDistributionScreen from './RatingDistributionScreen';
 import WatchStatsScreen from './WatchStatsScreen';
 import { MoviePost as MoviePostType, Movie, MovieActivityPost } from '../types';
@@ -76,8 +76,7 @@ export const MainScreen: React.FC = () => {
   // Leaderboard screen state
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   
-  // Friend Leaderboard screen state
-  const [showFriendLeaderboard, setShowFriendLeaderboard] = useState(false);
+
   
   // Rating Distribution screen state
   const [showRatingDistribution, setShowRatingDistribution] = useState(false);
@@ -226,7 +225,7 @@ export const MainScreen: React.FC = () => {
     
     // If user is in any expanded page or detail page, close it and navigate to the selected tab
     if (showGenres || showDirectors || showDecades || showCompanions || 
-        showLeaderboard || showFriendLeaderboard || showRatingDistribution || showWatchStats ||
+        showLeaderboard || showRatingDistribution || showWatchStats ||
         showFollowersFollowing || showSettings || showEditProfile ||
         selectedMovie || selectedTVShow || selectedPerson || selectedUser || selectedThreadPost) {
       // Close all expanded pages
@@ -235,7 +234,6 @@ export const MainScreen: React.FC = () => {
       setShowDecades(false);
       setShowCompanions(false);
       setShowLeaderboard(false);
-      setShowFriendLeaderboard(false);
       setShowRatingDistribution(false);
       setShowWatchStats(false);
       setShowFollowersFollowing(false);
@@ -358,8 +356,13 @@ export const MainScreen: React.FC = () => {
     console.log('handlePressPerson called with:', person);
     console.log('Person ID:', person.id);
     console.log('Current navigation stack:', navigationStack);
-    navigateToScreen('person', person.id);
-    console.log('Navigation stack after adding person:', [...navigationStack, { type: 'person', data: person.id }]);
+    
+    // Extract the numeric ID from person.id (remove 'person_' prefix if present)
+    const personId = person.id.replace(/^person_/, '');
+    console.log('Extracted Person ID:', personId);
+    
+    navigateToScreen('person', personId);
+    console.log('Navigation stack after adding person:', [...navigationStack, { type: 'person', data: personId }]);
   };
 
   const handlePressUser = (user: any) => {
@@ -467,13 +470,7 @@ export const MainScreen: React.FC = () => {
     setShowLeaderboard(false);
   };
 
-  const handleOpenFriendLeaderboard = () => {
-    setShowFriendLeaderboard(true);
-  };
 
-  const handleBackFromFriendLeaderboard = () => {
-    setShowFriendLeaderboard(false);
-  };
 
   const handleOpenRatingDistribution = () => {
     setShowRatingDistribution(true);
@@ -509,7 +506,9 @@ export const MainScreen: React.FC = () => {
   };
 
   const handleOpenEditProfile = () => {
+    console.log('handleOpenEditProfile called');
     setShowEditProfile(true);
+    console.log('showEditProfile set to true');
   };
 
   const handleBackFromEditProfile = () => {
@@ -753,13 +752,7 @@ export const MainScreen: React.FC = () => {
       );
     }
 
-    if (showFriendLeaderboard) {
-      return (
-        <View style={{ flex: 1 }}>
-          <FriendLeaderboardScreen navigation={{ goBack: handleBackFromFriendLeaderboard }} />
-        </View>
-      );
-    }
+
 
     if (showRatingDistribution) {
       return (
@@ -788,9 +781,10 @@ export const MainScreen: React.FC = () => {
         onOpenDecades={handleOpenDecades}
         onOpenCompanions={handleOpenCompanions}
         onOpenLeaderboard={handleOpenLeaderboard}
-        onOpenFriendLeaderboard={handleOpenFriendLeaderboard}
         onOpenRatingDistribution={handleOpenRatingDistribution}
         onOpenWatchStats={handleOpenWatchStats}
+        onOpenSettings={handleOpenSettings}
+        onOpenProfile={handleOpenEditProfile}
       />;
     }
 
@@ -816,7 +810,6 @@ export const MainScreen: React.FC = () => {
           onOpenDecades={handleOpenDecades}
           onOpenCompanions={handleOpenCompanions}
           onOpenLeaderboard={handleOpenLeaderboard}
-          onOpenFriendLeaderboard={handleOpenFriendLeaderboard}
           onOpenRatingDistribution={handleOpenRatingDistribution}
           onOpenWatchStats={handleOpenWatchStats}
           onOpenFollowersFollowing={handleOpenFollowersFollowing}
@@ -840,7 +833,7 @@ export const MainScreen: React.FC = () => {
   return (
     <View style={styles.container}>
       {renderScreen()}
-      {!showProfileOverlay && !showMovieOverlay && !selectedThreadPost && !selectedMovie && !selectedTVShow && !selectedPerson && !selectedUser && !showTrendingMovies && !showNotifications && !showGenres && !showDirectors && !showActors && !showDecades && !showCompanions && !showLeaderboard && !showFriendLeaderboard && !showRatingDistribution && !showWatchStats && !showCreatePostModal && (
+      {!showProfileOverlay && !showMovieOverlay && !selectedThreadPost && !selectedMovie && !selectedTVShow && !selectedPerson && !selectedUser && !showTrendingMovies && !showNotifications && !showGenres && !showDirectors && !showActors && !showDecades && !showCompanions && !showLeaderboard && !showRatingDistribution && !showWatchStats && !showCreatePostModal && (
         <BottomNavigation activeTab={activeTab} onTabPress={handleTabPress} />
       )}
       

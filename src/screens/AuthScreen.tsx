@@ -48,6 +48,7 @@ export default function AuthScreen({ onAuthSuccess, onBackToOnboarding, initialM
   const [lastName, setLastName] = useState('');
   const [loading, setLoading] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   
   // Onboarding state
   const [onboardingStep, setOnboardingStep] = useState<OnboardingStep>('auth');
@@ -372,12 +373,19 @@ export default function AuthScreen({ onAuthSuccess, onBackToOnboarding, initialM
                 placeholderTextColor="#666"
                 value={password}
                 onChangeText={setPassword}
-                secureTextEntry
+                secureTextEntry={!showPassword}
                 autoCapitalize="none"
                 autoCorrect={false}
               />
-              <TouchableOpacity style={styles.eyeIcon}>
-                <Ionicons name="eye-outline" size={20} color="#666" />
+              <TouchableOpacity 
+                style={styles.eyeIcon}
+                onPress={() => setShowPassword(!showPassword)}
+              >
+                <Ionicons 
+                  name={showPassword ? "eye-off-outline" : "eye-outline"} 
+                  size={20} 
+                  color="#666" 
+                />
               </TouchableOpacity>
             </View>
           </View>

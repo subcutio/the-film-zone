@@ -1,6 +1,8 @@
-import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import React, { useState, useEffect, useMemo } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useUsers } from '../context/UsersContext';
+import { useUserProfile } from '../context/UserProfileContext';
 
 interface LeaderboardScreenProps {
   navigation: any;
@@ -15,38 +17,43 @@ interface LeaderboardUser {
 }
 
 const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({ navigation }) => {
-  // Mock leaderboard data with top 20 users - matching the dashboard order
-  const top20Leaderboard: LeaderboardUser[] = [
-    { id: '1', username: 'MovieMaster', movieCount: 847, rank: 1, isCurrentUser: false },
-    { id: '2', username: 'CinemaLover', movieCount: 723, rank: 2, isCurrentUser: false },
-    { id: '3', username: 'FilmBuff', movieCount: 689, rank: 3, isCurrentUser: false },
-    { id: '4', username: 'ScreenTime', movieCount: 542, rank: 4, isCurrentUser: false },
-    { id: '5', username: 'ReelLife', movieCount: 498, rank: 5, isCurrentUser: false },
-    { id: '6', username: 'Cinephile', movieCount: 456, rank: 6, isCurrentUser: false },
-    { id: '7', username: 'MovieGoer', movieCount: 423, rank: 7, isCurrentUser: false },
-    { id: '8', username: 'FilmFanatic', movieCount: 398, rank: 8, isCurrentUser: false },
-    { id: '9', username: 'CinemaCritic', movieCount: 367, rank: 9, isCurrentUser: false },
-    { id: '10', username: 'ReelReviewer', movieCount: 345, rank: 10, isCurrentUser: false },
-    { id: '11', username: 'cinemafan', movieCount: 445, rank: 11, isCurrentUser: false },
-    { id: '12', username: 'filmwatcher', movieCount: 423, rank: 12, isCurrentUser: false },
-    { id: '13', username: 'moviecollector', movieCount: 398, rank: 13, isCurrentUser: false },
-    { id: '14', username: 'cinemareviewer', movieCount: 376, rank: 14, isCurrentUser: false },
-    { id: '15', username: 'filmlover', movieCount: 354, rank: 15, isCurrentUser: false },
-    { id: '16', username: 'movieenthusiast', movieCount: 332, rank: 16, isCurrentUser: false },
-    { id: '17', username: 'cinemacritic2', movieCount: 298, rank: 17, isCurrentUser: false },
-    { id: '18', username: 'filmfan', movieCount: 276, rank: 18, isCurrentUser: false },
-    { id: '19', username: 'moviewatcher2', movieCount: 254, rank: 19, isCurrentUser: false },
-    { id: '20', username: 'cinemalover2', movieCount: 234, rank: 20, isCurrentUser: false },
-  ];
+  const { allUsers, loading } = useUsers();
+  const { userProfile } = useUserProfile();
 
-  // Your position at #44
-  const yourPosition: LeaderboardUser = {
-    id: '44',
-    username: 'christiandwarica',
-    movieCount: 187,
-    rank: 44,
-    isCurrentUser: true
-  };
+  // Create real leaderboard data from actual users
+  const leaderboardData = useMemo(() => {
+    if (!allUsers || allUsers.length === 0) {
+      return [];
+    }
+
+    // Create leaderboard entries from real user data
+    const leaderboardEntries: LeaderboardUser[] = allUsers.map(user => ({
+      id: user.uid,
+      username: user.username,
+      movieCount: user.watchedMovies ? user.watchedMovies.length : 0,
+      rank: 0, // Will be calculated below
+      isCurrentUser: user.uid === userProfile?.uid
+    }));
+
+    // Sort by movie count (descending) and assign ranks
+    leaderboardEntries.sort((a, b) => b.movieCount - a.movieCount);
+    leaderboardEntries.forEach((entry, index) => {
+      entry.rank = index + 1;
+    });
+
+    return leaderboardEntries;
+  }, [allUsers, userProfile?.uid]);
+
+  // Get top 20 users
+  const top20Leaderboard = leaderboardData.slice(0, 20);
+
+  // Get current user's position
+  const currentUserPosition = leaderboardData.find(user => user.isCurrentUser);
+
+  // Calculate stats
+  const totalUsers = leaderboardData.length;
+  const topScore = leaderboardData.length > 0 ? leaderboardData[0].movieCount : 0;
+  const currentUserRank = currentUserPosition ? currentUserPosition.rank : totalUsers;
 
   const getTrophyIcon = (rank: number) => {
     switch (rank) {
@@ -141,17 +148,17 @@ const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({ navigation }) => 
             </Text>
             <View style={styles.statsContainer}>
               <View style={styles.statItem}>
-                <Text style={styles.statNumber}>1M+</Text>
+                <Text style={styles.statNumber}>{totalUsers}</Text>
                 <Text style={styles.statLabel}>Users</Text>
               </View>
               <View style={styles.statDivider} />
               <View style={styles.statItem}>
-                <Text style={styles.statNumber}>847</Text>
+                <Text style={styles.statNumber}>{topScore}</Text>
                 <Text style={styles.statLabel}>Top Score</Text>
               </View>
               <View style={styles.statDivider} />
               <View style={styles.statItem}>
-                <Text style={styles.statNumber}>20</Text>
+                <Text style={styles.statNumber}>{currentUserRank}</Text>
                 <Text style={styles.statLabel}>Your Rank</Text>
               </View>
             </View>
@@ -161,10 +168,31 @@ const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({ navigation }) => 
         {/* Leaderboard List */}
         <View style={styles.analyticsSection}>
           <Text style={styles.sectionTitle}>Top Collectors</Text>
-          <View style={styles.leaderboardList}>
-            {top20Leaderboard.map(renderLeaderboardItem)}
-            {renderLeaderboardItem(yourPosition)}
-          </View>
+          {loading ? (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="large" color="#4ECDC4" />
+              <Text style={styles.loadingText}>Loading leaderboard...</Text>
+            </View>
+          ) : leaderboardData.length === 0 ? (
+            <View style={styles.emptyContainer}>
+              <Ionicons name="trophy-outline" size={64} color="#666" style={{ marginBottom: 16 }} />
+              <Text style={styles.emptyTitle}>No users yet</Text>
+              <Text style={styles.emptyText}>Be the first to join the leaderboard!</Text>
+            </View>
+          ) : (
+            <View style={styles.leaderboardList}>
+              {top20Leaderboard.map(renderLeaderboardItem)}
+              {/* Show current user if not in top 20 */}
+              {currentUserPosition && currentUserPosition.rank > 20 && (
+                <>
+                  <View style={styles.separator}>
+                    <Text style={styles.separatorText}>Your Position</Text>
+                  </View>
+                  {renderLeaderboardItem(currentUserPosition)}
+                </>
+              )}
+            </View>
+          )}
         </View>
       </ScrollView>
     </View>
@@ -355,6 +383,48 @@ const styles = StyleSheet.create({
     color: '#ccc',
     fontSize: 14,
     fontWeight: '500',
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 40,
+  },
+  loadingText: {
+    color: '#888',
+    fontSize: 16,
+    marginTop: 16,
+    fontFamily: 'monospace',
+  },
+  emptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 40,
+  },
+  emptyTitle: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    color: '#fff',
+    marginBottom: 8,
+    fontFamily: 'monospace',
+  },
+  emptyText: {
+    color: '#888',
+    fontSize: 16,
+    textAlign: 'center',
+    fontFamily: 'monospace',
+  },
+  separator: {
+    alignItems: 'center',
+    marginVertical: 16,
+  },
+  separatorText: {
+    color: '#666',
+    fontSize: 12,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+    fontFamily: 'monospace',
   },
 });
 

@@ -229,7 +229,7 @@ export default function OnboardingScreen({
               }
             ]}
           >
-            Discover. Track. Share.
+            Discover. Track. Save.
           </Animated.Text>
           
           {/* Subheader */}

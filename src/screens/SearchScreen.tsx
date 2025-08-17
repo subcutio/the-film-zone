@@ -23,7 +23,6 @@ import { mockPosts } from '../utils/mockData';
 import { useUserProfile } from '../context/UserProfileContext';
 import { useProfile } from '../context/ProfileContext';
 import { useFollow } from '../context/FollowContext';
-import { useUsers } from '../context/UsersContext';
 import { MoviePost } from '../types';
 import { useSearchMovies, useSearchPeople, useSearchTVShows, useSearchSuggestions, useDiscoverMovies, useDiscoverTVShows, useTrendingMovies } from '../hooks/useApi';
 import { getImageUrl, IMAGE_SIZES } from '../services/tmdbApi';
@@ -37,21 +36,19 @@ interface SearchScreenProps {
   onPressMovie?: (movie: any) => void;
   onPressTVShow?: (tvShow: any) => void;
   onPressPerson?: (person: any) => void;
-  onPressUser?: (user: any) => void;
   initialSearchQuery?: string;
   initialActiveFilter?: string;
   onSearchQueryChange?: (query: string) => void;
   onSearchFilterChange?: (filter: string) => void;
 }
 
-const FILTER_TABS = ['All', 'Movies', 'TV Shows', 'People', 'Users'];
+const FILTER_TABS = ['All', 'Movies', 'People'];
 
 export const SearchScreen: React.FC<SearchScreenProps> = ({ 
   onTabPress, 
   onPressMovie, 
   onPressTVShow, 
   onPressPerson,
-  onPressUser,
   initialSearchQuery = '',
   initialActiveFilter = 'All',
   onSearchQueryChange,
@@ -60,7 +57,6 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
   const { userProfile } = useUserProfile();
   const { profilePictureUri } = useProfile();
   const { followedUsers, followUser, unfollowUser, isFollowing } = useFollow();
-  const { searchUsers: searchUsersFromContext, allUsers } = useUsers();
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
   const [activeFilter, setActiveFilter] = useState(initialActiveFilter);
   const [isSearching, setIsSearching] = useState(false);
@@ -80,9 +76,7 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
     ? useDiscoverMovies(advancedFilters, 1)
     : useSearchMovies((activeFilter === 'All' || activeFilter === 'Movies') && searchQuery ? searchQuery : '', 1);
     
-  const { data: tvShowsData, loading: tvShowsLoading, error: tvShowsError, refetch: refetchTVShows } = shouldUseDiscover && (activeFilter === 'All' || activeFilter === 'TV Shows')
-    ? useDiscoverTVShows(advancedFilters, 1)
-    : useSearchTVShows((activeFilter === 'All' || activeFilter === 'TV Shows') && searchQuery ? searchQuery : '', 1);
+
     
   const { data: peopleData, loading: peopleLoading, error: peopleError, refetch: refetchPeople } = useSearchPeople(
     (activeFilter === 'All' || activeFilter === 'People') && searchQuery ? searchQuery : '', 
@@ -92,52 +86,14 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
   // Get trending movies for the "recent searches" section
   const { data: trendingData } = useTrendingMovies('week', 1);
 
-  // User search functionality using real Firebase users
-  const searchUsers = (query: string) => {
-    if (!query.trim() || !userProfile) return [];
-    
-    // Use the context's search function which searches real Firebase users
-    const firebaseUsers = searchUsersFromContext(query);
-    
-    // Debug logging
-    console.log('SearchScreen Debug - Firebase users found:', firebaseUsers.length);
-    firebaseUsers.forEach(user => {
-      console.log(`SearchScreen Debug - User: ${user.username}, Profile Picture: ${user.profilePicture}, UID: ${user.uid}`);
-    });
-    
-    // Convert Firebase users to the format expected by the UI
-    return firebaseUsers.map(user => ({
-      id: user.uid,
-      username: user.username,
-      displayName: user.displayName,
-      avatar: user.profilePicture || 'green', // Use actual profile picture or default
-      profilePicture: user.profilePicture || '', // Also include the original field name
-      verified: user.verified,
-      followersCount: user.followersCount,
-      followingCount: user.followingCount,
-      bio: user.bio,
-      location: user.location,
-      joinDate: user.joinDate,
-    }));
-  };
 
-  const usersData = React.useMemo(() => {
-    if (searchQuery && (activeFilter === 'All' || activeFilter === 'Users')) {
-      return { users: searchUsers(searchQuery) };
-    }
-    return { users: [] };
-  }, [searchQuery, activeFilter, allUsers]); // Recalculate when search query, filter, or user data changes
 
   // Determine which data to use based on active filter
   const currentData = activeFilter === 'People' ? peopleData : 
-                     activeFilter === 'TV Shows' ? tvShowsData : 
                      activeFilter === 'Movies' ? moviesData :
-                     activeFilter === 'Users' ? usersData :
                      activeFilter === 'All' ? { 
                        movies: moviesData?.movies || [], 
-                       tvShows: tvShowsData?.tvShows || [], 
-                       people: peopleData?.people || [],
-                       users: usersData.users || []
+                       people: peopleData?.people || []
                      } :
                      moviesData;
 
@@ -149,12 +105,7 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
     return [];
   };
 
-  const getTVShows = () => {
-    if (activeFilter === 'Users') return [];
-    if (activeFilter === 'TV Shows' && tvShowsData?.tvShows) return tvShowsData.tvShows;
-    if (activeFilter === 'All' && tvShowsData?.tvShows) return tvShowsData.tvShows;
-    return [];
-  };
+
 
   const getPeople = () => {
     if (activeFilter === 'Users') return [];
@@ -163,28 +114,18 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
     return [];
   };
 
-  const getUsers = () => {
-    if (activeFilter === 'Users' && usersData?.users) return usersData.users;
-    if (activeFilter === 'All' && usersData?.users) return usersData.users;
-    return [];
-  };
+
   const currentLoading = activeFilter === 'People' ? peopleLoading : 
-                        activeFilter === 'TV Shows' ? tvShowsLoading : 
                         activeFilter === 'Movies' ? moviesLoading :
-                        activeFilter === 'Users' ? false :
-                        activeFilter === 'All' ? (moviesLoading || tvShowsLoading || peopleLoading) :
+                        activeFilter === 'All' ? (moviesLoading || peopleLoading) :
                         moviesLoading;
   const currentError = activeFilter === 'People' ? peopleError : 
-                      activeFilter === 'TV Shows' ? tvShowsError : 
                       activeFilter === 'Movies' ? moviesError :
-                      activeFilter === 'Users' ? null :
-                      activeFilter === 'All' ? (moviesError || tvShowsError || peopleError) :
+                      activeFilter === 'All' ? (moviesError || peopleError) :
                       moviesError;
   const currentRefetch = activeFilter === 'People' ? refetchPeople : 
-                        activeFilter === 'TV Shows' ? refetchTVShows : 
                         activeFilter === 'Movies' ? refetchMovies :
-                        activeFilter === 'Users' ? (() => {}) :
-                        activeFilter === 'All' ? async () => { await Promise.all([refetchMovies(), refetchTVShows(), refetchPeople()]); } :
+                        activeFilter === 'All' ? async () => { await Promise.all([refetchMovies(), refetchPeople()]); } :
                         refetchMovies;
 
   // Search suggestions
@@ -324,11 +265,7 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
     }
   };
 
-  const handleUserPress = (user: any) => {
-    if (onPressUser) {
-      onPressUser(user);
-    }
-  };
+
 
   const handleFollowUser = (userId: string, username: string) => {
     if (isFollowing(userId)) {
@@ -367,7 +304,6 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
         // Refresh all data sources for "All" filter
         await Promise.all([
           refetchMovies(),
-          refetchTVShows(),
           refetchPeople()
         ]);
       } else {
@@ -379,7 +315,7 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
     } finally {
       setRefreshing(false);
     }
-  }, [currentRefetch, activeFilter, refetchMovies, refetchTVShows, refetchPeople]);
+  }, [currentRefetch, activeFilter, refetchMovies, refetchPeople]);
 
   const renderMovieResult = ({ item }: { item: any }) => (
     <TouchableOpacity 
@@ -508,65 +444,7 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
     </TouchableOpacity>
   );
 
-  const renderUserResult = ({ item }: { item: any }) => (
-    <TouchableOpacity 
-      style={styles.searchResultItem}
-      onPress={() => handleUserPress(item)}
-    >
-      <View style={styles.userResultContent}>
-        {!item.avatar || item.avatar === 'green' ? (
-          <View style={[styles.userAvatar, { 
-                             backgroundColor: '#333',
-            justifyContent: 'center',
-            alignItems: 'center',
-            borderWidth: 1,
-            borderColor: 'rgba(255, 255, 255, 0.2)'
-          }]}>
-                             <Ionicons name="person" size={24} color="#888" />
-          </View>
-        ) : (
-          <Image 
-            source={{ uri: item.avatar }} 
-            style={styles.userAvatar}
-            defaultSource={require('../../assets/icon.png')}
-          />
-        )}
-        <View style={styles.userInfo}>
-          <View style={styles.userNameRow}>
-            <Text style={styles.userDisplayName}>{item.displayName}</Text>
-            {item.verified && (
-              <Ionicons name="checkmark-circle" size={16} color="#1DA1F2" />
-            )}
-          </View>
-          <Text style={styles.userUsername}>@{item.username.replace(/^@/, '')}</Text>
-          <View style={styles.userStats}>
-            <Text style={styles.userStatText}>{item.followersCount.toLocaleString()} followers</Text>
-            <Text style={styles.userStatText}> • </Text>
-            <Text style={styles.userStatText}>{item.followingCount.toLocaleString()} following</Text>
-          </View>
-        </View>
-        {userProfile && item.username !== userProfile.username && (
-          <TouchableOpacity 
-            style={[
-              styles.followButton,
-              followedUsers.has(item.id) && styles.followingButton
-            ]}
-            onPress={(e) => {
-              e.stopPropagation(); // Prevent triggering the parent onPress
-              handleFollowUser(item.id, item.username);
-            }}
-          >
-            <Text style={[
-              styles.followButtonText,
-              followedUsers.has(item.id) && styles.followingButtonText
-            ]}>
-              {followedUsers.has(item.id) ? 'Following' : 'Follow'}
-            </Text>
-          </TouchableOpacity>
-        )}
-      </View>
-    </TouchableOpacity>
-  );
+
 
   const renderSearchResult = ({ item }: { item: any }) => {
     if (activeFilter === 'People' || item._type === 'person') {
@@ -574,9 +452,6 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
     }
     if (activeFilter === 'TV Shows' || item._type === 'tvshow') {
       return renderTVShowResult({ item });
-    }
-    if (activeFilter === 'Users' || item._type === 'user') {
-      return renderUserResult({ item });
     }
     return renderMovieResult({ item });
   };
@@ -797,15 +672,11 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
         renderErrorState()
       ) : (
                   <FlatList
-            data={activeFilter === 'People' ? getPeople() : 
-                  activeFilter === 'TV Shows' ? getTVShows() : 
+                              data={activeFilter === 'People' ? getPeople() : 
                   activeFilter === 'Movies' ? getMovies() :
-                  activeFilter === 'Users' ? getUsers() :
                   activeFilter === 'All' ? [
                     ...getMovies().map((item: any) => ({ ...item, _type: 'movie' })),
-                    ...getTVShows().map((item: any) => ({ ...item, _type: 'tvshow' })),
-                    ...getPeople().map((item: any) => ({ ...item, _type: 'person' })),
-                    ...getUsers().map((item: any) => ({ ...item, _type: 'user' }))
+                    ...getPeople().map((item: any) => ({ ...item, _type: 'person' }))
                   ] :
                   getMovies()}
             renderItem={renderSearchResult}

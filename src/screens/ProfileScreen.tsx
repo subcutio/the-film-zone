@@ -38,7 +38,7 @@ interface ProfileScreenProps {
   onOpenDecades?: () => void;
   onOpenCompanions?: () => void;
   onOpenLeaderboard?: () => void;
-  onOpenFriendLeaderboard?: () => void;
+
   onOpenRatingDistribution?: () => void;
   onOpenWatchStats?: () => void;
   onOpenFollowersFollowing?: (tab: 'followers' | 'following') => void;
@@ -57,7 +57,7 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onOpenDecades,
   onOpenCompanions,
   onOpenLeaderboard,
-  onOpenFriendLeaderboard,
+
   onOpenRatingDistribution,
   onOpenWatchStats,
   onOpenFollowersFollowing,

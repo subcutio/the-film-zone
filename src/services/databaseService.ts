@@ -10,7 +10,7 @@ import {
   deleteDoc,
   onSnapshot
 } from 'firebase/firestore';
-import { db } from '../firebaseConfig';
+import { db } from '../config/firebase';
 import { Movie, UserActivity } from '../types';
 
 // User data structure

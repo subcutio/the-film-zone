@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { View, Text, TextInput, TouchableOpacity, Image, StyleSheet, KeyboardAvoidingView, Platform, ScrollView, Modal } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, Image, StyleSheet, KeyboardAvoidingView, Platform, ScrollView, Modal, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { mockUsers, mockMovies } from '../utils/mockData';
 import { Movie } from '../types';
@@ -8,6 +8,7 @@ import { WatchedBottomSheet, RatingDetails } from '../components/RatingDetailsBo
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useLibrary } from '../context/LibraryContext';
 import { useUserProfile } from '../context/UserProfileContext';
+
 import { addUserReview, addUserWatched } from './FeedScreen';
 import { getMovieDetails } from '../services/tmdbApi';
 import { formatRuntime } from '../utils/runtimeUtils';
@@ -24,6 +25,7 @@ export const CreatePostModalContent: React.FC<CreatePostModalContentProps> = ({ 
   const scrollViewRef = useRef<ScrollView>(null);
   const { addToLibrary, addReview, addWatchedDate } = useLibrary();
   const { userProfile } = useUserProfile();
+
   const [selectedMovie, setSelectedMovie] = useState<Movie | null>(null);
   const [showMovieSearch, setShowMovieSearch] = useState(false);
   const [showWatchedBottomSheet, setShowWatchedBottomSheet] = useState(false);
@@ -98,23 +100,26 @@ export const CreatePostModalContent: React.FC<CreatePostModalContentProps> = ({ 
     if (details.recommendations && details.recommendations.trim().length > 0) {
       console.log('CreatePostScreen - Creating review...');
       reviewId = `${selectedMovie.id}-review-${Date.now()}`;
+      
+      // Save to old LibraryContext for backward compatibility
       const review = {
         id: reviewId,
-        movieId: selectedMovie.id,
+        movieId: selectedMovie.id.toString(),
         movieTitle: selectedMovie.title,
         moviePoster: selectedMovie.poster || '',
         reviewText: details.recommendations,
         rating: details.wouldRecommend || details.reviewRating || 'liked',
         dateAdded: new Date().toISOString(),
+        watchDate: details.watchDate ? details.watchDate.toISOString() : undefined,
         watchedWith: details.watchedWith,
+        wouldRecommend: details.wouldRecommend,
+        taggedFriend: details.taggedFriend,
         recommendation: null,
         movieYear: yearValue,
         movieDirector: selectedMovie.director || '',
         movieRuntime: selectedMovie.runtime || '',
       };
-      console.log('CreatePostScreen - Adding review:', review);
-      console.log('CreatePostScreen - Review object keys:', Object.keys(review));
-      console.log('CreatePostScreen - Review text length:', review.reviewText?.length);
+      console.log('CreatePostScreen - Adding review to LibraryContext:', review);
       addReview(review);
       
       // Add to social feed if there's a review
@@ -303,6 +308,11 @@ export const CreatePostModalContent: React.FC<CreatePostModalContentProps> = ({ 
         selectedRating={rating}
         movieTitle={selectedMovie?.title || ''}
         moviePoster={selectedMovie?.poster || ''}
+        movieYear={selectedMovie?.year ? selectedMovie.year.toString() : 'N/A'}
+        movieDirector={selectedMovie?.director || ''}
+        movieGenre={Array.isArray(selectedMovie?.genre) ? selectedMovie.genre.join(', ') : selectedMovie?.genre || ''}
+        movieRuntime={selectedMovie?.runtime || ''}
+        movieId={selectedMovie?.id?.toString() || ''}
         mode="rating"
       />
     </View>

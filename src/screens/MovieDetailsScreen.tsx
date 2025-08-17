@@ -23,6 +23,7 @@ import { SavedBottomSheet, SavedDetails } from '../components/SavedBottomSheet';
 import { ShareRecommendationSheet } from '../components/ShareRecommendationSheet';
 import { useLibrary } from '../context/LibraryContext';
 import { useUserProfile } from '../context/UserProfileContext';
+
 import { getMovieWatchProviders } from '../services/tmdbApi';
 import Svg, { Circle } from 'react-native-svg';
 import { mockMovieActivityPosts, mockUsers } from '../utils/mockData';
@@ -67,6 +68,7 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
   const [showShareSheet, setShowShareSheet] = useState(false);
   const [showTrailerModal, setShowTrailerModal] = useState(false);
   const { addToLibrary, removeFromLibrary, toggleWatched, library, addReview, reviews } = useLibrary();
+
   const [watchProviders, setWatchProviders] = useState<any>(null);
 
   // Action button states
@@ -91,7 +93,7 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
   // Debug logging
   console.log('MovieDetailsScreen Debug:', {
     movieId,
-    totalReviews: reviews.length,
+    reviewsCount: reviews.length,
     userReview: userReview ? 'Found' : 'Not found',
     reviews: reviews.map(r => ({ movieId: r.movieId, title: r.movieTitle }))
   });
@@ -115,7 +117,7 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
   };
 
   // Update handleRatingDetailsSave to always remove from saved before marking as watched
-  const handleRatingDetailsSave = (details: RatingDetails) => {
+  const handleRatingDetailsSave = async (details: RatingDetails) => {
     // Remove from saved if currently saved
     if (isSaved) {
       setIsSaved(false);
@@ -134,25 +136,39 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
         yearValue = 'N/A';
       }
 
-      let reviewId: string | null = null;
       // Only create a review if the user actually wrote something
+      console.log('MovieDetailsScreen - Checking for review text:', details.recommendations);
+      console.log('MovieDetailsScreen - Review text length:', details.recommendations?.length);
+      console.log('MovieDetailsScreen - Review text trimmed:', details.recommendations?.trim());
+      console.log('MovieDetailsScreen - Review text trimmed length:', details.recommendations?.trim().length);
+      
       if (details.recommendations && details.recommendations.trim().length > 0) {
-        reviewId = `${movieId}-review-${Date.now()}`;
+        console.log('MovieDetailsScreen - Creating review with text:', details.recommendations);
         const review = {
-          id: reviewId,
+          id: `${movieId}-review-${Date.now()}`,
           movieId: movieId,
           movieTitle: movie.title,
           moviePoster: movie.poster || '',
           reviewText: details.recommendations,
           rating: details.wouldRecommend || details.reviewRating || 'liked',
           dateAdded: new Date().toISOString(),
+          watchDate: details.watchDate ? details.watchDate.toISOString() : undefined,
           watchedWith: details.watchedWith,
-          recommendation: null,
+          taggedFriend: details.taggedFriend,
           movieYear: yearValue,
           movieDirector: movie.director || '',
           movieRuntime: movie.runtime || '',
+          movieGenre: Array.isArray(movie.genre) ? movie.genre.join(', ') : movie.genre || '',
+          userId: userProfile?.uid || '',
         };
-        addReview(review);
+        console.log('MovieDetailsScreen - About to add review:', review);
+        console.log('MovieDetailsScreen - Calling addReview function...');
+        try {
+          await addReview(review);
+          console.log('MovieDetailsScreen - Review added successfully');
+        } catch (error) {
+          console.error('MovieDetailsScreen - Error adding review:', error);
+        }
         
         // Add to social feed if there's a review
         if (details.recommendations && details.recommendations.trim() !== '') {
@@ -192,7 +208,6 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
         watchedDates: details.watchDate ? [details.watchDate.toISOString()] : [],
         watchedWith: details.watchedWith && details.watchedWith.trim() !== '' ? [details.watchedWith] : ['alone'],
         rating: details.reviewRating || null,
-        reviewId: reviewId,
         // Additional data from bottom sheet
         taggedFriend: details.taggedFriend || null,
         selectedLists: details.selectedLists || [],
@@ -843,7 +858,7 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
             </TouchableOpacity>
             <TouchableOpacity 
                 style={[styles.actionTagButton, getActionButtonStyle(false)]}
-                onPress={() => (navigation as any).navigate('Reviews', { 
+                onPress={() => (navigation as any).navigate('Comments', { 
                   movieId, 
                   movieTitle: movie.title, 
                   totalReviews: 24,
@@ -1149,7 +1164,12 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
         selectedRating={userRating || undefined}
         movieTitle={movie?.title || ''}
         moviePoster={movie?.poster || ''}
+        movieYear={movie?.year ? movie.year.toString() : movie?.release_date ? movie.release_date.slice(0, 4) : 'N/A'}
+        movieDirector={movie?.director || ''}
+        movieGenre={Array.isArray(movie?.genre) ? movie.genre.join(', ') : movie?.genre || ''}
+        movieRuntime={movie?.runtime || ''}
         mode="rating"
+        movieId={movieId}
       />
       
 

@@ -2,14 +2,18 @@ import React, { useState, useRef, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image, TextInput, FlatList, Dimensions, ScrollView, Alert, Modal } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Header } from '../components/Header';
-import { useLibrary, Review } from '../context/LibraryContext';
-import { Movie as LibraryMovie } from '../context/LibraryContext';
+import { useLibrary } from '../context/LibraryContext';
+import { Movie as LibraryMovie, Review } from '../context/LibraryContext';
 import { Movie } from '../types';
 import { ENV } from '../config/env';
 import { formatRuntime, runtimeToMinutes } from '../utils/runtimeUtils';
 import { useUserProfile } from '../context/UserProfileContext';
+import { useProfile } from '../context/ProfileContext';
+import { useUsers } from '../context/UsersContext';
+
 // Add this import for navigation focus effect
 import { useFocusEffect } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 
 // TMDB Genre ID to Name mapping
 const GENRE_MAP: { [key: number]: string } = {
@@ -44,9 +48,11 @@ interface LibraryScreenProps {
   onOpenDecades?: () => void;
   onOpenCompanions?: () => void;
   onOpenLeaderboard?: () => void;
-  onOpenFriendLeaderboard?: () => void;
+
   onOpenRatingDistribution?: () => void;
   onOpenWatchStats?: () => void;
+  onOpenSettings?: () => void;
+  onOpenProfile?: () => void;
   onBack?: () => void;
   showBackButton?: boolean;
 }
@@ -61,24 +67,28 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
   onOpenDecades,
   onOpenCompanions,
   onOpenLeaderboard,
-  onOpenFriendLeaderboard,
+
   onOpenRatingDistribution,
   onOpenWatchStats,
+  onOpenSettings,
+  onOpenProfile,
   onBack,
   showBackButton
 }) => {
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState(initialActiveTab);
   const [ratingFilter, setRatingFilter] = useState<'loved' | 'liked' | 'disliked' | null>(null);
-  const { library, reviews, removeFromLibrary, removeReview, addToLibrary, removeDuplicates, loading, addReview } = useLibrary();
+  const { library, removeFromLibrary, addToLibrary, removeDuplicates, loading, reviews, removeReview } = useLibrary();
   
 
 
 
   const { userProfile } = useUserProfile();
+  const { profilePictureUri } = useProfile();
   const [selectedSaved, setSelectedSaved] = useState<LibraryMovie | null>(null);
   const [savedModalVisible, setSavedModalVisible] = useState(false);
   const [showLevelBanner, setShowLevelBanner] = useState(true);
+  const navigation = useNavigation();
 
   // Bulk Add functionality
   const [bulkAddModalVisible, setBulkAddModalVisible] = useState(false);
@@ -139,21 +149,24 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
 
 
 
+  // Filter movies based on search
   const filtered = library.filter((movie) => {
     const matchesSearch = movie.title.toLowerCase().includes(search.toLowerCase()) ||
-                         movie.director.toLowerCase().includes(search.toLowerCase());
+                         (movie.director && movie.director.toLowerCase().includes(search.toLowerCase())) ||
+                         (movie.genre && movie.genre.toLowerCase().includes(search.toLowerCase()));
     
     // Apply tab filtering
     let tabFiltered = false;
+    const isWatched = movie.isWatched ?? false;
     switch (activeTab) {
       case 'All':
         tabFiltered = matchesSearch; // Show all movies (saved or watched)
         break;
       case 'Saved':
-        tabFiltered = matchesSearch && !(movie.isWatched || false); // Show only saved movies (not watched)
+        tabFiltered = matchesSearch && !isWatched; // Show only saved movies (not watched)
         break;
       case 'Watched':
-        tabFiltered = (movie.isWatched || false) && matchesSearch; // Show only watched movies
+        tabFiltered = isWatched && matchesSearch; // Show only watched movies
         break;
       case 'Reviews':
         tabFiltered = false; // Reviews are handled separately
@@ -163,7 +176,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
     }
     
     // Apply rating filter if active and we're on Watched tab
-    if (ratingFilter && activeTab === 'Watched' && (movie.isWatched || false)) {
+    if (ratingFilter && activeTab === 'Watched' && isWatched) {
       return tabFiltered && movie.rating === ratingFilter;
     }
     
@@ -173,21 +186,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
     return new Date(b.dateAdded).getTime() - new Date(a.dateAdded).getTime();
   });
 
-  // Filter reviews based on search
-  const filteredReviews = reviews.filter((review) => {
-    const matchesSearch = review.movieTitle.toLowerCase().includes(search.toLowerCase());
-    const hasReviewContent = review.reviewText && review.reviewText.trim().length > 0;
-    const shouldShow = activeTab === 'Reviews' ? matchesSearch && hasReviewContent : false;
-    console.log(`Review "${review.movieTitle}": matchesSearch=${matchesSearch}, hasReviewContent=${hasReviewContent}, shouldShow=${shouldShow}`);
-    return shouldShow;
-  }).sort((a, b) => {
-    // Sort by most recent first
-    return new Date(b.dateAdded).getTime() - new Date(a.dateAdded).getTime();
-  });
 
-  console.log('LibraryScreen - Total reviews:', reviews.length);
-  console.log('LibraryScreen - Filtered reviews:', filteredReviews.length);
-  console.log('LibraryScreen - Active tab:', activeTab);
 
 
 
@@ -245,13 +244,26 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
     );
   };
 
-  const handleRemoveReview = (reviewId: string, movieTitle: string) => {
+  const handleRemoveReview = async (reviewId: string, movieTitle: string) => {
     Alert.alert(
       'Remove Review',
       `Are you sure you want to remove your review for "${movieTitle}"?`,
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Remove', style: 'destructive', onPress: () => removeReview(reviewId) }
+        { 
+          text: 'Remove', 
+          style: 'destructive', 
+          onPress: async () => {
+            try {
+              // Remove from LibraryContext
+              await removeReview(reviewId);
+              console.log('LibraryScreen - Review removed from LibraryContext');
+            } catch (error) {
+              console.error('LibraryScreen - Error removing review:', error);
+              Alert.alert('Error', 'Failed to remove review');
+            }
+          }
+        }
       ]
     );
   };
@@ -499,15 +511,62 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
       }
     };
 
-    const formatReviewDate = (dateString: string) => {
-      const date = new Date(dateString);
+    const getRatingColor = (rating: 'loved' | 'liked' | 'disliked') => {
+      switch (rating) {
+        case 'loved': return '#FF6B6B';
+        case 'liked': return '#4ECDC4';
+        case 'disliked': return '#95A5A6';
+        default: return '#888';
+      }
+    };
+
+    const getWatchedWithIcon = (watchedWith: string) => {
+      switch (watchedWith) {
+        case 'alone': return 'person';
+        case 'partner': return 'heart';
+        case 'friends': return 'people';
+        case 'family': return 'home';
+        case 'date': return 'rose';
+        case 'tag': return 'at';
+        default: return 'person';
+      }
+    };
+
+    const getWatchedWithText = (watchedWith: string) => {
+      switch (watchedWith) {
+        case 'alone': return 'Alone';
+        case 'partner': return 'Partner';
+        case 'friends': return 'Friends';
+        case 'family': return 'Family';
+        case 'date': return 'Date';
+        case 'tag': return 'Tagged';
+        default: return 'Alone';
+      }
+    };
+
+    const formatReviewDate = (timestamp: any) => {
+      let date;
+      if (timestamp?.toDate) {
+        date = timestamp.toDate();
+      } else if (typeof timestamp === 'string') {
+        date = new Date(timestamp);
+      } else {
+        date = new Date();
+      }
       const month = (date.getMonth() + 1).toString().padStart(2, '0');
       const day = date.getDate().toString().padStart(2, '0');
       const year = date.getFullYear().toString().slice(-2);
       return `${month}/${day}/${year}`;
     };
 
-    // Use the review's own movie data instead of trying to find it in library
+    const formatWatchDate = (dateString?: string) => {
+      if (!dateString) return 'No Date';
+      const date = new Date(dateString);
+      const month = (date.getMonth() + 1).toString().padStart(2, '0');
+      const day = date.getDate().toString().padStart(2, '0');
+      const year = date.getFullYear().toString().slice(-2);
+      return `${month}/${day}/${year}`;
+    };
 
     return (
       <View>
@@ -525,6 +584,38 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
               <Text style={styles.reviewMovieDirector}>Dir. {item.movieDirector || 'Unknown'}</Text>
               <Text style={styles.reviewMovieGenres}>{item.movieGenre || 'Unknown'}</Text>
               <Text style={styles.reviewMovieRuntime}>{formatRuntime(item.movieRuntime)}</Text>
+              
+              {/* Watch Details */}
+              <View style={styles.reviewWatchDetails}>
+                {/* Watch Date */}
+                <View style={styles.reviewDetailRow}>
+                  <Ionicons name="calendar" size={14} color="#888" />
+                  <Text style={styles.reviewDetailText}>Watched: {formatWatchDate(item.watchDate)}</Text>
+                </View>
+                
+                {/* Watched With */}
+                {item.watchedWith && (
+                  <View style={styles.reviewDetailRow}>
+                    <Ionicons name={getWatchedWithIcon(item.watchedWith)} size={14} color="#888" />
+                    <Text style={styles.reviewDetailText}>
+                      {getWatchedWithText(item.watchedWith)}
+                      {item.taggedFriend && item.watchedWith === 'tag' && `: ${item.taggedFriend}`}
+                    </Text>
+                  </View>
+                )}
+                
+                {/* Rating */}
+                {item.rating && (
+                  <View style={styles.reviewDetailRow}>
+                    <Ionicons name={getRatingIcon(item.rating)} size={14} color={getRatingColor(item.rating)} />
+                    <Text style={[styles.reviewDetailText, { color: getRatingColor(item.rating) }]}>
+                      {item.rating.charAt(0).toUpperCase() + item.rating.slice(1)}
+                    </Text>
+                  </View>
+                )}
+                
+
+              </View>
             </View>
             <TouchableOpacity
               style={styles.reviewDeleteButton}
@@ -732,29 +823,33 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
   };
 
   const renderLeaderboard = () => {
-    // Mock leaderboard data - in a real app this would come from a backend
-    const leaderboardData = [
-      { rank: 1, username: 'MovieMaster', moviesWatched: 847 },
-      { rank: 2, username: 'CinemaLover', moviesWatched: 723 },
-      { rank: 3, username: 'FilmBuff', moviesWatched: 689 },
-      { rank: 4, username: 'ScreenTime', moviesWatched: 542 },
-      { rank: 5, username: 'ReelLife', moviesWatched: 498 },
-      { rank: 6, username: 'Cinephile', moviesWatched: 456 },
-      { rank: 7, username: 'MovieGoer', moviesWatched: 423 },
-      { rank: 8, username: 'FilmFanatic', moviesWatched: 398 },
-      { rank: 9, username: 'CinemaCritic', moviesWatched: 367 },
-      { rank: 10, username: 'ReelReviewer', moviesWatched: 345 },
-    ];
+    const { allUsers } = useUsers();
     
-    // Calculate user's position
-    const userPosition = leaderboardData.findIndex(user => user.moviesWatched <= watchedMovies.length) + 1;
-    const finalUserPosition = userPosition > 0 ? userPosition : leaderboardData.length + 1;
+    // Create real leaderboard data from actual users
+    const leaderboardData = allUsers.map(user => ({
+      rank: 0, // Will be calculated below
+      username: user.username,
+      moviesWatched: user.watchedMovies ? user.watchedMovies.length : 0
+    }));
+    
+    // Sort by movie count (descending) and assign ranks
+    leaderboardData.sort((a, b) => b.moviesWatched - a.moviesWatched);
+    leaderboardData.forEach((entry, index) => {
+      entry.rank = index + 1;
+    });
+    
+    // Get top 3 users
+    const top3Users = leaderboardData.slice(0, 3);
+    
+    // Find current user's position
+    const currentUserEntry = leaderboardData.find(user => user.username === userProfile?.username);
+    const currentUserPosition = currentUserEntry ? currentUserEntry.rank : leaderboardData.length + 1;
     
     return (
       <View style={styles.leaderboardContent}>
         {/* Top Rankings */}
         <View style={styles.topRankings}>
-          {leaderboardData.slice(0, 3).map((user, index) => (
+          {top3Users.map((user, index) => (
             <View key={user.username} style={[
               styles.topRankItem,
               index === 0 && styles.firstPlace,
@@ -774,80 +869,25 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
             </View>
           ))}
           
-          {/* Your Position - integrated into the list */}
-          <View key="your-position" style={styles.topRankItem}>
-            <View style={styles.rankNumber}>
-              <Ionicons name="flame-outline" size={24} color="#FF9500" />
-              <Text style={styles.rankText}>#{finalUserPosition}</Text>
+          {/* Your Position - only show if not already in top 3 */}
+          {currentUserPosition > 3 && (
+            <View key="your-position" style={styles.topRankItem}>
+              <View style={styles.rankNumber}>
+                <Ionicons name="flame-outline" size={24} color="#FF9500" />
+                <Text style={styles.rankText}>#{currentUserPosition}</Text>
+              </View>
+              <View style={styles.userInfo}>
+                <Text style={styles.username}>{userProfile?.username || 'user'}</Text>
+                <Text style={styles.movieCount}>{watchedMovies.length} movies</Text>
+              </View>
             </View>
-            <View style={styles.userInfo}>
-              <Text style={styles.username}>{userProfile?.username || 'user'}</Text>
-              <Text style={styles.movieCount}>{watchedMovies.length} movies</Text>
-            </View>
-          </View>
+          )}
         </View>
       </View>
     );
   };
 
-  const renderFriendLeaderboard = () => {
-    // Mock friend leaderboard data - in a real app this would come from a backend
-    const friendLeaderboardData = [
-      { rank: 1, username: 'SarahMovie', moviesWatched: 234 },
-      { rank: 2, username: 'MikeFilm', moviesWatched: 198 },
-      { rank: 3, username: 'EmmaCinema', moviesWatched: 167 },
-      { rank: 4, username: 'AlexReel', moviesWatched: 145 },
-      { rank: 5, username: 'LisaScreen', moviesWatched: 123 },
-      { rank: 6, username: 'TomMovie', moviesWatched: 98 },
-      { rank: 7, username: 'JenFilm', moviesWatched: 87 },
-      { rank: 8, username: 'DanCinema', moviesWatched: 76 },
-      { rank: 9, username: 'KateReel', moviesWatched: 65 },
-      { rank: 10, username: 'ChrisScreen', moviesWatched: 54 },
-    ];
-    
-    // Calculate user's position among friends
-    const userPosition = friendLeaderboardData.findIndex(user => user.moviesWatched <= watchedMovies.length) + 1;
-    const finalUserPosition = userPosition > 0 ? userPosition : friendLeaderboardData.length + 1;
-    
-    return (
-      <View style={styles.leaderboardContent}>
-        {/* Top Rankings */}
-        <View style={styles.topRankings}>
-          {friendLeaderboardData.slice(0, 3).map((user, index) => (
-            <View key={user.username} style={[
-              styles.topRankItem,
-              index === 0 && styles.firstPlace,
-              index === 1 && styles.secondPlace,
-              index === 2 && styles.thirdPlace
-            ]}>
-              <View style={styles.rankNumber}>
-                {index === 0 && <Ionicons name="trophy" size={20} color="#FFD700" />}
-                {index === 1 && <Ionicons name="medal" size={20} color="#C0C0C0" />}
-                {index === 2 && <Ionicons name="ribbon" size={20} color="#CD7F32" />}
-                <Text style={styles.rankText}>#{user.rank}</Text>
-              </View>
-              <View style={styles.userInfo}>
-                <Text style={styles.username}>{user.username}</Text>
-                <Text style={styles.movieCount}>{user.moviesWatched} movies</Text>
-              </View>
-            </View>
-          ))}
-          
-          {/* Your Position - integrated into the list */}
-          <View key="your-position" style={styles.topRankItem}>
-            <View style={styles.rankNumber}>
-              <Ionicons name="flame-outline" size={24} color="#FF9500" />
-              <Text style={styles.rankText}>#{finalUserPosition}</Text>
-            </View>
-            <View style={styles.userInfo}>
-              <Text style={styles.username}>{userProfile?.username || 'user'}</Text>
-              <Text style={styles.movieCount}>{watchedMovies.length} movies</Text>
-            </View>
-          </View>
-        </View>
-      </View>
-    );
-  };
+
 
   const renderAnalyticsDashboard = () => {
     // Calculate analytics data
@@ -1362,36 +1402,70 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
           </View>
         </View>
 
-        {/* Friend Leaderboard */}
-        <View style={styles.analyticsSection}>
-          <TouchableOpacity 
-            style={styles.sectionHeader}
-            activeOpacity={0.7}
-            onPress={() => {
-              console.log('Friend Leaderboard section pressed');
-              handleNavigationAway();
-              if (onOpenFriendLeaderboard) {
-                onOpenFriendLeaderboard();
-              } else {
-                console.log('onOpenFriendLeaderboard is undefined');
-              }
-            }}
-          >
-            <Text style={styles.sectionTitle}>Friend Leaderboard</Text>
-            <Ionicons name="chevron-forward" size={16} color="#fff" />
-          </TouchableOpacity>
-          <View style={styles.leaderboardContainer}>
-            {renderFriendLeaderboard()}
-          </View>
-        </View>
+
       </View>
     );
   };
 
   const renderEmptyState = () => {
-    if (activeTab === 'Reviews' && filteredReviews.length === 0) {
-      return null;
+    if (loading) {
+      return (
+        <View style={styles.emptyContainer}>
+          <Text style={styles.emptyText}>Loading your library...</Text>
+        </View>
+      );
     }
+
+    if (activeTab === 'All' && library.length === 0) {
+      return (
+        <View style={styles.emptyContainer}>
+          <Ionicons name="film-outline" size={64} color="#666" style={{ marginBottom: 16 }} />
+          <Text style={styles.emptyTitle}>Your library is empty</Text>
+          <Text style={styles.emptyText}>Start adding movies to build your collection</Text>
+        </View>
+      );
+    }
+
+    if (activeTab === 'Watched' && watchedMovies.length === 0) {
+      return (
+        <View style={styles.emptyContainer}>
+          <Ionicons name="checkmark-circle-outline" size={64} color="#666" style={{ marginBottom: 16 }} />
+          <Text style={styles.emptyTitle}>No watched movies yet</Text>
+          <Text style={styles.emptyText}>Mark movies as watched to see them here</Text>
+        </View>
+      );
+    }
+
+    if (activeTab === 'Saved' && library.filter(m => !m.isWatched).length === 0) {
+      return (
+        <View style={styles.emptyContainer}>
+          <Ionicons name="bookmark-outline" size={64} color="#666" style={{ marginBottom: 16 }} />
+          <Text style={styles.emptyTitle}>No saved movies yet</Text>
+          <Text style={styles.emptyText}>Save movies to watch later</Text>
+        </View>
+      );
+    }
+
+    if (false) {
+      return (
+        <View style={styles.emptyContainer}>
+          <Ionicons name="create-outline" size={64} color="#666" style={{ marginBottom: 16 }} />
+          <Text style={styles.emptyTitle}>No reviews yet</Text>
+          <Text style={styles.emptyText}>Write reviews when you mark movies as watched</Text>
+        </View>
+      );
+    }
+
+    if (search.length > 0 && filtered.length === 0) {
+      return (
+        <View style={styles.emptyContainer}>
+          <Ionicons name="search-outline" size={64} color="#666" style={{ marginBottom: 16 }} />
+          <Text style={styles.emptyTitle}>No movies found</Text>
+          <Text style={styles.emptyText}>Try a different search term</Text>
+        </View>
+      );
+    }
+
     return null;
   };
 
@@ -1457,32 +1531,24 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
 
   // Add this function after renderWatchedGridItem
   const renderSavedGridItem = ({ item }: { item: LibraryMovie }) => {
-    const formatSavedDate = () => {
-      if (item.dateAdded) {
-        const date = new Date(item.dateAdded);
-        const month = (date.getMonth() + 1).toString().padStart(2, '0');
-        const day = date.getDate().toString().padStart(2, '0');
-        const year = date.getFullYear().toString().slice(-2);
-        return `${month}/${day}/${year}`;
-      }
-      return '';
-    };
-    const getPriorityColor = (priority: 'high' | 'medium' | 'low') => {
+    const getPriorityColor = (priority?: 'high' | 'medium' | 'low' | null) => {
       switch (priority) {
         case 'high': return '#FF6B6B';
-        case 'medium': return '#FFD93D';
-        case 'low': return '#888';
-        default: return '#888';
+        case 'medium': return '#FFA500';
+        case 'low': return '#4ECDC4';
+        default: return '#666';
       }
     };
-    const getPriorityIcon = (priority: 'high' | 'medium' | 'low') => {
+
+    const getPriorityIcon = (priority?: 'high' | 'medium' | 'low' | null) => {
       switch (priority) {
-        case 'high': return 'star';
-        case 'medium': return 'star-half';
-        case 'low': return 'star-outline';
-        default: return 'star-outline';
+        case 'high': return 'flag';
+        case 'medium': return 'flag-outline';
+        case 'low': return 'flag-outline';
+        default: return 'bookmark-outline';
       }
     };
+
     return (
       <View style={styles.gridItem}>
         <TouchableOpacity 
@@ -1557,6 +1623,36 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
               <Ionicons name="arrow-back" size={24} color="#fff" />
             </TouchableOpacity>
           )}
+          <TouchableOpacity 
+            onPress={() => {
+              console.log('Profile picture clicked');
+              if (onOpenProfile) {
+                onOpenProfile();
+              } else {
+                console.log('onOpenProfile function is not provided');
+              }
+            }}
+            activeOpacity={0.7}
+          >
+            {profilePictureUri ? (
+              <Image 
+                source={{ uri: profilePictureUri }} 
+                style={styles.headerProfilePicture}
+                resizeMode="cover"
+              />
+            ) : (
+              <View style={styles.headerProfilePicture}>
+                <Ionicons name="person" size={20} color="#888" />
+              </View>
+            )}
+          </TouchableOpacity>
+          <TouchableOpacity 
+            style={styles.headerButton} 
+            onPress={onOpenSettings}
+            activeOpacity={0.7}
+          >
+            <Ionicons name="settings-outline" size={24} color="#fff" />
+          </TouchableOpacity>
         </View>
       </View>
 
@@ -1590,7 +1686,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
       {/* Filter Tabs */}
       <View style={styles.filterTabsContainer}>
         <View style={styles.filterTabs}>
-          {['All', 'Watched', 'Saved', 'Reviews'].map(tab => (
+          {['All', 'Watched', 'Saved'].map(tab => (
             <TouchableOpacity
               key={tab}
               style={[styles.filterTab, activeTab === tab && styles.filterTabActive]}
@@ -1613,9 +1709,9 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
                     {' '}({library.filter(m => m.isWatched).length})
                   </Text>
                 )}
-                {tab === 'Reviews' && reviews.filter(r => r.reviewText && r.reviewText.trim().length > 0).length > 0 && (
+                {tab === 'Reviews' && reviews.filter(r => r.text && r.text.trim().length > 0).length > 0 && (
                   <Text style={[styles.filterTabCount, activeTab === tab && styles.filterTabCountActive]}>
-                    {' '}({reviews.filter(r => r.reviewText && r.reviewText.trim().length > 0).length})
+                    {' '}({reviews.filter(r => r.text && r.text.trim().length > 0).length})
                   </Text>
                 )}
               </Text>
@@ -1643,10 +1739,9 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
       ) : (
         <FlatList
             key={activeTab === 'Watched' || activeTab === 'Saved' ? 'grid' : 'list'}
-            data={activeTab === 'Watched' ? watchedMovies : activeTab === 'Reviews' ? filteredReviews : filtered}
-            keyExtractor={(item: LibraryMovie | Review) => item.id}
-            renderItem={({ item }: { item: LibraryMovie | Review }) => 
-              activeTab === 'Reviews' ? renderReviewItem({ item: item as Review }) : 
+            data={activeTab === 'Watched' ? watchedMovies : filtered}
+            keyExtractor={(item: LibraryMovie) => item.id}
+            renderItem={({ item }: { item: LibraryMovie }) => 
               activeTab === 'Watched' ? renderWatchedGridItem({ item: item as LibraryMovie }) : 
               activeTab === 'Saved' ? renderSavedGridItem({ item: item as LibraryMovie }) :
               renderMovieItem({ item: item as LibraryMovie })
@@ -1660,6 +1755,8 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
             ListEmptyComponent={renderEmptyState}
           />
       )}
+
+
 
       {/* Saved Movie Details Modal */}
       <Modal
@@ -1891,6 +1988,17 @@ const styles = StyleSheet.create({
   headerButton: {
     padding: 8,
     marginRight: 8,
+  },
+  headerProfilePicture: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#333',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 8,
+    borderWidth: 1,
+    borderColor: '#666',
   },
 
 
@@ -3199,6 +3307,20 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginTop: 2,
   },
+  reviewWatchDetails: {
+    marginTop: 8,
+    gap: 4,
+  },
+  reviewDetailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  reviewDetailText: {
+    color: '#888',
+    fontSize: 12,
+    fontWeight: '500',
+  },
   reviewDivider: {
     height: 0.5,
     backgroundColor: '#222',
@@ -3219,6 +3341,24 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     marginRight: 8,
   },
+  emptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingTop: 60,
+  },
+  emptyText: {
+    color: '#888',
+    fontSize: 14,
+    textAlign: 'center',
+  },
+  emptyTitle: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    color: '#fff',
+    marginBottom: 8,
+  },
+
 });
 
 export default LibraryScreen; 

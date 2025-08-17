@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { Alert } from 'react-native';
 import { auth, db } from '../config/firebase';
 import { doc, getDoc, setDoc, onSnapshot } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
@@ -51,8 +52,10 @@ export type Review = {
   reviewText: string;
   rating: 'loved' | 'liked' | 'disliked';
   dateAdded: string;
+  watchDate?: string; // Add watch date field
   watchedWith?: string;
   recommendation?: 'yes' | 'no' | null;
+  wouldRecommend?: 'loved' | 'liked' | 'disliked'; // Add wouldRecommend field
   movieYear?: string;
   movieDirector?: string;
   movieRuntime?: string;
@@ -60,6 +63,7 @@ export type Review = {
   username?: string;
   displayName?: string;
   userAvatar?: string;
+  taggedFriend?: string; // Add taggedFriend field
 };
 
 export type Comment = {
@@ -231,12 +235,22 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
             // Ensure we always set an array, even if Firebase returns null
             const reviewsArray = Array.isArray(data.reviews) ? data.reviews : [];
             console.log('LibraryContext - Setting reviews array:', reviewsArray);
-            setReviews(reviewsArray);
+            console.log('LibraryContext - Reviews array length:', reviewsArray.length);
+            console.log('LibraryContext - Reviews array details:', reviewsArray.map(r => ({ 
+              id: r.id, 
+              movieTitle: r.movieTitle, 
+              reviewText: r.reviewText,
+              text: r.text,
+              hasContent: (r.reviewText && r.reviewText.trim().length > 0) || (r.text && r.text.trim().length > 0)
+            })));
             
-            // Force a re-render by updating the state again
-            setTimeout(() => {
-              setReviews([...reviewsArray]);
-            }, 100);
+            // Normalize reviews to ensure they have 'reviewText' field (for LibraryContext compatibility)
+            const normalizedReviews = reviewsArray.map(review => ({
+              ...review,
+              reviewText: review.reviewText || review.text || '', // Use reviewText if available, fallback to text
+            }));
+            
+            setReviews(normalizedReviews);
             setPlaylists(data.playlists || []);
           } else {
             setLibrary([]);
@@ -300,6 +314,12 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
       dateAdded: review.dateAdded,
     };
 
+    // Add user fields if they exist
+    if (review.userId !== undefined) cleaned.userId = review.userId;
+    if (review.username !== undefined) cleaned.username = review.username;
+    if (review.displayName !== undefined) cleaned.displayName = review.displayName;
+    if (review.userAvatar !== undefined) cleaned.userAvatar = review.userAvatar;
+
     // Only add optional properties that are not undefined
     if (review.movieGenre !== undefined) cleaned.movieGenre = review.movieGenre;
     if (review.watchedWith !== undefined) cleaned.watchedWith = review.watchedWith;
@@ -307,6 +327,9 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (review.movieYear !== undefined) cleaned.movieYear = review.movieYear;
     if (review.movieDirector !== undefined) cleaned.movieDirector = review.movieDirector;
     if (review.movieRuntime !== undefined) cleaned.movieRuntime = review.movieRuntime;
+    if (review.watchDate !== undefined) cleaned.watchDate = review.watchDate;
+    if (review.wouldRecommend !== undefined) cleaned.wouldRecommend = review.wouldRecommend;
+    if (review.taggedFriend !== undefined) cleaned.taggedFriend = review.taggedFriend;
 
     return cleaned;
   };
@@ -458,6 +481,7 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
     console.log('LibraryContext - Adding review:', review);
     console.log('LibraryContext - Review object keys:', Object.keys(review));
     console.log('LibraryContext - Review text length:', review.reviewText?.length);
+    console.log('LibraryContext - Review text content:', review.reviewText);
     console.log('LibraryContext - Current reviews count:', reviews.length);
     console.log('LibraryContext - Current reviews array:', reviews);
     
@@ -474,6 +498,9 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
     
     // Verify the state was updated
     console.log('LibraryContext - Final reviews state:', newReviews);
+    
+    // Add alert to confirm review was added
+    Alert.alert('Review Added!', `Review for "${review.movieTitle}" has been saved.`);
   };
 
   const removeReview = async (reviewId: string) => {
@@ -641,7 +668,7 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (!user) return;
 
     try {
-      // Save to Firebase
+      // Save to Firebase - preserve existing reviews
       const userRef = doc(db, 'users', user.uid);
       await setDoc(userRef, {
         watchedMovies: watchedMovies.map(movie => ({
@@ -661,6 +688,8 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
           release_date: movie.release_date,
           poster_path: movie.poster_path,
         })),
+        // Preserve existing reviews by not overwriting them
+        reviews: reviews,
       }, { merge: true });
 
       // Also add to local library state
@@ -796,6 +825,9 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         movieYear: review.movieYear,
         movieDirector: review.movieDirector,
         movieRuntime: review.movieRuntime,
+        watchDate: review.watchDate,
+        wouldRecommend: review.wouldRecommend,
+        taggedFriend: review.taggedFriend,
       }));
 
       return { watchedMovies, savedMovies, reviews };

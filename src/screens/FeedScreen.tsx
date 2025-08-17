@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Image, ActivityIndicator, FlatList, Modal, Animated, RefreshControl } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Movie } from '../types';
-import { getTrendingMovies, getImageUrl, IMAGE_SIZES } from '../services/tmdbApi';
+import { getTrendingMovies, getPopularMovies, getImageUrl, IMAGE_SIZES } from '../services/tmdbApi';
+import { ENV } from '../config/env';
 import { useNavigation } from '@react-navigation/native';
 import { ScrollView as RNScrollView } from 'react-native';
 
@@ -13,7 +14,7 @@ import { useUserProfile } from '../context/UserProfileContext';
 import { useFollow } from '../context/FollowContext';
 import { useLibrary } from '../context/LibraryContext';
 
-const TABS = ['#TRENDING', '#DISCOVER', '#FRIENDS'];
+const TABS = ['#DISCOVER', '#TRENDING', '#FORYOU'];
 
 // Genre IDs to rotate through daily
 const DAILY_GENRES = [
@@ -668,56 +669,75 @@ const GenreRows: React.FC<{
     displayPerGenre: 6 // How many to show in UI
   };
 
-  // Enhanced genre fetching function
-  const fetchGenreMovies = async (genreId: number, genreName: string) => {
-    if (genreData[genreName] || loading[genreName]) return;
-    
-    setLoading(prev => ({ ...prev, [genreName]: true }));
-    
-    try {
-      const { discoverMovies } = require('../services/tmdbApi');
-      const response = await discoverMovies({
-        withGenres: genreId,
-        sortBy: genreFetchConfig.sortBy,
-        'vote_average.gte': genreFetchConfig.voteAverageMin,
-        'vote_count.gte': genreFetchConfig.voteCountMin,
-        'primary_release_date.gte': genreFetchConfig.releaseDateMin,
-        page: 1
-      });
+      // Enhanced genre fetching function
+    const fetchGenreMovies = async (genreId: number, genreName: string) => {
+      // Allow re-fetching for Action genre to get updated 2010-2020 movies
+      if (genreName !== 'Action' && (genreData[genreName] || loading[genreName])) return;
       
-      const movies = response.movies.slice(0, genreFetchConfig.resultsPerGenre);
+      setLoading(prev => ({ ...prev, [genreName]: true }));
       
-      // Filter out movies that have already been used in other genres
-      const availableMovies = movies.filter((movie: Movie) => !usedMovieIds.has(movie.id));
+      try {
+        const { discoverMovies } = require('../services/tmdbApi');
+        
+        // Special handling for Action genre - show only the most popular from 2010-2020
+        const isActionGenre = genreName === 'Action';
+        const config = isActionGenre ? {
+          ...genreFetchConfig,
+          voteAverageMin: 7.5, // Higher rating threshold
+          voteCountMin: 2000,  // Higher vote count threshold
+          sortBy: 'popularity.desc', // Sort by popularity
+          releaseDateMin: '2010-01-01', // Start from 2010
+          displayPerGenre: 6
+        } : genreFetchConfig;
+        
+        const response = await discoverMovies({
+          withGenres: genreId,
+          sortBy: config.sortBy,
+          'vote_average.gte': config.voteAverageMin,
+          'vote_count.gte': config.voteCountMin,
+          'primary_release_date.gte': config.releaseDateMin,
+          ...(isActionGenre && { 'primary_release_date.lte': '2020-12-31' }),
+          page: 1
+        });
+        
+        const movies = response.movies.slice(0, config.resultsPerGenre);
       
-      // Take the first available movies for this genre
-      const selectedMovies = availableMovies.slice(0, genreFetchConfig.displayPerGenre);
+              // Filter out movies that have already been used in other genres (except Action)
+        const availableMovies = isActionGenre 
+          ? movies // Don't filter Action movies - show all action movies regardless of duplicates
+          : movies.filter((movie: Movie) => !usedMovieIds.has(movie.id));
+        
+        // Take the first available movies for this genre
+        const selectedMovies = availableMovies.slice(0, config.displayPerGenre);
       
-      // Add the selected movies to the used set
-      setUsedMovieIds(prev => {
-        const newSet = new Set(prev);
-        selectedMovies.forEach((movie: Movie) => newSet.add(movie.id));
-        return newSet;
-      });
+      // Add the selected movies to the used set (except Action)
+      if (!isActionGenre) {
+        setUsedMovieIds(prev => {
+          const newSet = new Set(prev);
+          selectedMovies.forEach((movie: Movie) => newSet.add(movie.id));
+          return newSet;
+        });
+      }
       
       setGenreData(prev => ({ 
         ...prev, 
         [genreName]: selectedMovies
       }));
       
-      console.log(`✅ ${genreName} movies loaded:`, {
-        genreId,
-        genreName,
-        totalResults: response.movies.length,
-        availableAfterDedup: availableMovies.length,
-        displayedResults: selectedMovies.length,
-        movies: selectedMovies.map((m: Movie) => ({
-          id: m.id,
-          title: m.title,
-          rating: m.rating,
-          year: m.year
-        }))
-      });
+              console.log(`✅ ${genreName} movies loaded:`, {
+          genreId,
+          genreName,
+          isActionGenre,
+          totalResults: response.movies.length,
+          availableAfterDedup: availableMovies.length,
+          displayedResults: selectedMovies.length,
+          movies: selectedMovies.map((m: Movie) => ({
+            id: m.id,
+            title: m.title,
+            rating: m.rating,
+            year: m.year
+          }))
+        });
       
     } catch (error) {
       console.error(`❌ Error fetching ${genreName} movies:`, error);
@@ -745,6 +765,13 @@ const GenreRows: React.FC<{
   const fetchAllGenres = async () => {
     console.log('🚀 Starting genre fetch with config:', genreFetchConfig);
     
+    // Clear Action genre data to force re-fetch with new 2010-2020 filter
+    setGenreData(prev => {
+      const newData = { ...prev };
+      delete newData['Action'];
+      return newData;
+    });
+    
     // Fetch all genres concurrently with individual error handling
     const fetchPromises = genreRows.map(genre => 
       fetchGenreMovies(genre.id, genre.name).catch(error => {
@@ -765,7 +792,7 @@ const GenreRows: React.FC<{
 
   // Fetch Staff Picks movies
   const fetchStaffPicks = async () => {
-    if (staffPicksData.length > 0 || staffPicksLoading) return;
+    if (staffPicksLoading) return;
     
     setStaffPicksLoading(true);
     
@@ -775,8 +802,8 @@ const GenreRows: React.FC<{
         sortBy: 'popularity.desc',
         'vote_average.gte': 8.5,
         'vote_count.gte': 1000,
-        'primary_release_date.gte': '2010-01-01',
-        'primary_release_date.lte': '2020-12-31',
+        'primary_release_date.gte': '2000-01-01',
+        'primary_release_date.lte': '2010-12-31',
         page: 1
       });
       
@@ -790,6 +817,8 @@ const GenreRows: React.FC<{
 
   // Fetch data when component mounts
   useEffect(() => {
+    // Clear existing data to force fresh fetch with new date range
+    setStaffPicksData([]);
     fetchStaffPicks();
   }, []);
 
@@ -828,7 +857,7 @@ const GenreRows: React.FC<{
 
         {staffPicksLoading ? (
           <View style={{ alignItems: 'center', paddingVertical: 20 }}>
-            <ActivityIndicator color="#4a90e2" size="small" />
+            <ActivityIndicator color="#fff" size="small" />
           </View>
         ) : staffPicksData && staffPicksData.length > 0 ? (
           <FlatList
@@ -925,7 +954,7 @@ const GenreRows: React.FC<{
 
           {loading[genre.name] ? (
             <View style={{ alignItems: 'center', paddingVertical: 20 }}>
-              <ActivityIndicator color="#4a90e2" size="small" />
+              <ActivityIndicator color="#fff" size="small" />
             </View>
           ) : genreData[genre.name] && genreData[genre.name].length > 0 ? (
             <FlatList
@@ -1018,6 +1047,14 @@ const FeedScreen: React.FC<FeedScreenProps> = ({ onPressMovie, onTabPress, onFee
   const [trendingMovies, setTrendingMovies] = useState<Movie[]>([]);
   const [trendingLoading, setTrendingLoading] = useState(false);
   const [trendingError, setTrendingError] = useState<string | null>(null);
+  const [popularMovies, setPopularMovies] = useState<Movie[]>([]);
+  const [popularLoading, setPopularLoading] = useState(false);
+  const [popularError, setPopularError] = useState<string | null>(null);
+  
+  // Popular movies by year
+  const [popularByYearData, setPopularByYearData] = useState<{ [key: string]: Movie[] }>({});
+  const [popularByYearLoading, setPopularByYearLoading] = useState<{ [key: string]: boolean }>({});
+  const [popularByYearUsedMovieIds, setPopularByYearUsedMovieIds] = useState<Set<string>>(new Set());
   // Removed shuffle state
   // Streak counter logic (same as library dashboard)
   function getCurrentStreak(watchedMovies: Movie[]) {
@@ -1070,7 +1107,7 @@ const FeedScreen: React.FC<FeedScreenProps> = ({ onPressMovie, onTabPress, onFee
 
   // Fetch trending movies when Tab 1 is active
   useEffect(() => {
-    if (activeTab !== 0) return;
+    if (activeTab !== 1) return;
     setTrendingLoading(true);
     setTrendingError(null);
     getTrendingMovies('week', 1)
@@ -1082,6 +1119,560 @@ const FeedScreen: React.FC<FeedScreenProps> = ({ onPressMovie, onTabPress, onFee
         setTrendingError('Failed to load trending movies.');
         setTrendingLoading(false);
       });
+  }, [activeTab]);
+
+  // Fetch popular movies when Tab 2 (Friends) is active
+  useEffect(() => {
+    if (activeTab !== 2) return;
+    setPopularLoading(true);
+    setPopularError(null);
+    getPopularMovies(1)
+      .then((res) => {
+        setPopularMovies(res.movies || []);
+        setPopularLoading(false);
+      })
+      .catch((err) => {
+        setPopularError('Failed to load popular movies.');
+        setPopularLoading(false);
+      });
+  }, [activeTab]);
+
+  // Popular movies by year categories
+  const popularYearRows = [
+    { name: 'Historical Epics', year: 2024, isHistoricalEpic: true },
+    { name: 'Animation Excellence', year: 2023, isAnimation: true },
+    { name: 'Horror Hits', year: 2022, isHorror: true },
+    { name: 'Documentary Spotlight', year: 2021, isDocumentary: true },
+    { name: 'Critically Acclaimed', year: 2020, isCriticallyAcclaimed: true },
+    { name: 'New & Noteworthy', year: 2019, isNewAndNoteworthy: true },
+    { name: 'Epic Marathons', year: 2018, isEpicMarathons: true },
+    { name: 'Family Favorites', year: 2017, isFamilyFavorites: true },
+    { name: 'Laugh Out Loud', year: 2016, isLaughOutLoud: true },
+  ];
+
+  // Historical Epic genre IDs: History (36) + Drama (18)
+  const historicalEpicGenres = [36, 18]; // History + Drama
+  
+  // Animation genre ID: Animation (16)
+  const animationGenreId = 16; // Animation
+  
+  // Horror genre ID: Horror (27)
+  const horrorGenreId = 27; // Horror
+  
+  // Documentary genre ID: Documentary (99)
+  const documentaryGenreId = 99; // Documentary
+  
+  // Family genre ID: Family (10751)
+  const familyGenreId = 10751; // Family
+  
+  // Comedy genre ID: Comedy (35)
+  const comedyGenreId = 35; // Comedy
+
+  // Fetch popular movies by year
+  const fetchPopularMoviesByYear = async (year: number, yearName: string, isHistoricalEpic?: boolean, isAnimation?: boolean, isHorror?: boolean, isDocumentary?: boolean, isCriticallyAcclaimed?: boolean, isNewAndNoteworthy?: boolean, isEpicMarathons?: boolean, isFamilyFavorites?: boolean, isLaughOutLoud?: boolean) => {
+    try {
+      setPopularByYearLoading(prev => ({ ...prev, [yearName]: true }));
+      
+      if (isHistoricalEpic) {
+        console.log('Fetching historical epics with genres:', historicalEpicGenres);
+        // Fetch historical epics with History + Drama genres
+        const url = `${ENV.TMDB_BASE_URL}/discover/movie?api_key=${ENV.TMDB_API_KEY}&with_genres=${historicalEpicGenres.join(',')}&sort_by=vote_average.desc&vote_average.gte=8&with_runtime.gte=120&vote_count.gte=1000&page=1`;
+        const response = await fetch(url);
+        const data = await response.json();
+        
+        if (data.results) {
+          // Fetch director information for each movie
+          const moviesWithDirectors = await Promise.all(
+            data.results.slice(0, 6).map(async (movie: any) => {
+              try {
+                // Get movie credits to find director
+                const creditsResponse = await fetch(`${ENV.TMDB_BASE_URL}/movie/${movie.id}/credits?api_key=${ENV.TMDB_API_KEY}`);
+                const creditsData = await creditsResponse.json();
+                
+                // Find director from crew
+                const director = creditsData.crew?.find((person: any) => person.job === 'Director')?.name || 'Unknown Director';
+                
+                return {
+                  id: movie.id.toString(),
+                  title: movie.title,
+                  year: movie.release_date?.split('-')[0] || year.toString(),
+                  poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
+                  rating: null,
+                  genre: movie.genre_ids || [],
+                  director: director,
+                  runtime: movie.runtime || 0,
+                };
+              } catch (error) {
+                console.error(`Error fetching credits for movie ${movie.id}:`, error);
+                return {
+                  id: movie.id.toString(),
+                  title: movie.title,
+                  year: movie.release_date?.split('-')[0] || year.toString(),
+                  poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
+                  rating: null,
+                  genre: movie.genre_ids || [],
+                  director: 'Unknown Director',
+                  runtime: movie.runtime || 0,
+                };
+              }
+            })
+          );
+          
+          console.log('Setting historical epics:', moviesWithDirectors.map(m => m.title));
+          setPopularByYearData(prev => ({ ...prev, [yearName]: moviesWithDirectors }));
+        }
+      } else if (isAnimation) {
+        console.log('Fetching animation movies with genre:', animationGenreId);
+        // Fetch animation movies
+        const url = `${ENV.TMDB_BASE_URL}/discover/movie?api_key=${ENV.TMDB_API_KEY}&with_genres=${animationGenreId}&sort_by=popularity.desc&vote_average.gte=7&vote_count.gte=200&page=1`;
+        const response = await fetch(url);
+        const data = await response.json();
+        
+        if (data.results) {
+          // Fetch director information for each movie
+          const moviesWithDirectors = await Promise.all(
+            data.results.slice(0, 6).map(async (movie: any) => {
+              try {
+                // Get movie credits to find director
+                const creditsResponse = await fetch(`${ENV.TMDB_BASE_URL}/movie/${movie.id}/credits?api_key=${ENV.TMDB_API_KEY}`);
+                const creditsData = await creditsResponse.json();
+                
+                // Find director from crew
+                const director = creditsData.crew?.find((person: any) => person.job === 'Director')?.name || 'Unknown Director';
+                
+                return {
+                  id: movie.id.toString(),
+                  title: movie.title,
+                  year: movie.release_date?.split('-')[0] || year.toString(),
+                  poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
+                  rating: null,
+                  genre: movie.genre_ids || [],
+                  director: director,
+                  runtime: movie.runtime || 0,
+                };
+              } catch (error) {
+                console.error(`Error fetching credits for movie ${movie.id}:`, error);
+                return {
+                  id: movie.id.toString(),
+                  title: movie.title,
+                  year: movie.release_date?.split('-')[0] || year.toString(),
+                  poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
+                  rating: null,
+                  genre: movie.genre_ids || [],
+                  director: 'Unknown Director',
+                  runtime: movie.runtime || 0,
+                };
+              }
+            })
+          );
+          
+          console.log('Setting animation movies:', moviesWithDirectors.map(m => m.title));
+          setPopularByYearData(prev => ({ ...prev, [yearName]: moviesWithDirectors }));
+        }
+      } else if (isHorror) {
+        console.log('Fetching horror movies with genre:', horrorGenreId);
+        // Fetch horror movies
+        const url = `${ENV.TMDB_BASE_URL}/discover/movie?api_key=${ENV.TMDB_API_KEY}&with_genres=${horrorGenreId}&sort_by=popularity.desc&vote_average.gte=6&vote_count.gte=500&page=1`;
+        const response = await fetch(url);
+        const data = await response.json();
+        
+        if (data.results) {
+          // Fetch director information for each movie
+          const moviesWithDirectors = await Promise.all(
+            data.results.slice(0, 6).map(async (movie: any) => {
+              try {
+                // Get movie credits to find director
+                const creditsResponse = await fetch(`${ENV.TMDB_BASE_URL}/movie/${movie.id}/credits?api_key=${ENV.TMDB_API_KEY}`);
+                const creditsData = await creditsResponse.json();
+                
+                // Find director from crew
+                const director = creditsData.crew?.find((person: any) => person.job === 'Director')?.name || 'Unknown Director';
+                
+                return {
+                  id: movie.id.toString(),
+                  title: movie.title,
+                  year: movie.release_date?.split('-')[0] || year.toString(),
+                  poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
+                  rating: null,
+                  genre: movie.genre_ids || [],
+                  director: director,
+                  runtime: movie.runtime || 0,
+                };
+              } catch (error) {
+                console.error(`Error fetching credits for movie ${movie.id}:`, error);
+                return {
+                  id: movie.id.toString(),
+                  title: movie.title,
+                  year: movie.release_date?.split('-')[0] || year.toString(),
+                  poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
+                  rating: null,
+                  genre: movie.genre_ids || [],
+                  director: 'Unknown Director',
+                  runtime: movie.runtime || 0,
+                };
+              }
+            })
+          );
+          
+          console.log('Setting horror movies:', moviesWithDirectors.map(m => m.title));
+          setPopularByYearData(prev => ({ ...prev, [yearName]: moviesWithDirectors }));
+        }
+      } else if (isDocumentary) {
+        console.log('Fetching documentary movies with genre:', documentaryGenreId);
+        // Fetch documentary movies
+        const url = `${ENV.TMDB_BASE_URL}/discover/movie?api_key=${ENV.TMDB_API_KEY}&with_genres=${documentaryGenreId}&sort_by=popularity.desc&vote_average.gte=7.5&vote_count.gte=500&page=1`;
+        const response = await fetch(url);
+        const data = await response.json();
+        
+        if (data.results) {
+          // Fetch director information for each movie
+          const moviesWithDirectors = await Promise.all(
+            data.results.slice(0, 6).map(async (movie: any) => {
+              try {
+                // Get movie credits to find director
+                const creditsResponse = await fetch(`${ENV.TMDB_BASE_URL}/movie/${movie.id}/credits?api_key=${ENV.TMDB_API_KEY}`);
+                const creditsData = await creditsResponse.json();
+                
+                // Find director from crew
+                const director = creditsData.crew?.find((person: any) => person.job === 'Director')?.name || 'Unknown Director';
+                
+                return {
+                  id: movie.id.toString(),
+                  title: movie.title,
+                  year: movie.release_date?.split('-')[0] || year.toString(),
+                  poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
+                  rating: null,
+                  genre: movie.genre_ids || [],
+                  director: director,
+                  runtime: movie.runtime || 0,
+                };
+              } catch (error) {
+                console.error(`Error fetching credits for movie ${movie.id}:`, error);
+                return {
+                  id: movie.id.toString(),
+                  title: movie.title,
+                  year: movie.release_date?.split('-')[0] || year.toString(),
+                  poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
+                  rating: null,
+                  genre: movie.genre_ids || [],
+                  director: 'Unknown Director',
+                  runtime: movie.runtime || 0,
+                };
+              }
+            })
+          );
+          
+          console.log('Setting documentary movies:', moviesWithDirectors.map(m => m.title));
+          setPopularByYearData(prev => ({ ...prev, [yearName]: moviesWithDirectors }));
+        }
+      } else if (isCriticallyAcclaimed) {
+        console.log('Fetching critically acclaimed movies');
+        // Fetch critically acclaimed movies (all genres, high rating)
+        const url = `${ENV.TMDB_BASE_URL}/discover/movie?api_key=${ENV.TMDB_API_KEY}&sort_by=vote_average.desc&vote_average.gte=8&vote_count.gte=1000&page=1`;
+        const response = await fetch(url);
+        const data = await response.json();
+        
+        if (data.results) {
+          // Fetch director information for each movie
+          const moviesWithDirectors = await Promise.all(
+            data.results.slice(0, 6).map(async (movie: any) => {
+              try {
+                // Get movie credits to find director
+                const creditsResponse = await fetch(`${ENV.TMDB_BASE_URL}/movie/${movie.id}/credits?api_key=${ENV.TMDB_API_KEY}`);
+                const creditsData = await creditsResponse.json();
+                
+                // Find director from crew
+                const director = creditsData.crew?.find((person: any) => person.job === 'Director')?.name || 'Unknown Director';
+                
+                return {
+                  id: movie.id.toString(),
+                  title: movie.title,
+                  year: movie.release_date?.split('-')[0] || year.toString(),
+                  poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
+                  rating: null,
+                  genre: movie.genre_ids || [],
+                  director: director,
+                  runtime: movie.runtime || 0,
+                };
+              } catch (error) {
+                console.error(`Error fetching credits for movie ${movie.id}:`, error);
+                return {
+                  id: movie.id.toString(),
+                  title: movie.title,
+                  year: movie.release_date?.split('-')[0] || year.toString(),
+                  poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
+                  rating: null,
+                  genre: movie.genre_ids || [],
+                  director: 'Unknown Director',
+                  runtime: movie.runtime || 0,
+                };
+              }
+            })
+          );
+          
+          console.log('Setting critically acclaimed movies:', moviesWithDirectors.map(m => m.title));
+          setPopularByYearData(prev => ({ ...prev, [yearName]: moviesWithDirectors }));
+        }
+      } else if (isNewAndNoteworthy) {
+        console.log('Fetching new & noteworthy movies');
+        // Calculate date 12 months ago
+        const twelveMonthsAgo = new Date();
+        twelveMonthsAgo.setMonth(twelveMonthsAgo.getMonth() - 12);
+        const twelveMonthsAgoStr = twelveMonthsAgo.toISOString().split('T')[0]; // YYYY-MM-DD format
+        
+        // Fetch new & noteworthy movies (released in last 12 months)
+        const url = `${ENV.TMDB_BASE_URL}/discover/movie?api_key=${ENV.TMDB_API_KEY}&primary_release_date.gte=${twelveMonthsAgoStr}&sort_by=release_date.desc&vote_average.gte=6&vote_count.gte=500&page=1`;
+        const response = await fetch(url);
+        const data = await response.json();
+        
+        if (data.results) {
+          // Fetch director information for each movie
+          const moviesWithDirectors = await Promise.all(
+            data.results.slice(0, 6).map(async (movie: any) => {
+              try {
+                // Get movie credits to find director
+                const creditsResponse = await fetch(`${ENV.TMDB_BASE_URL}/movie/${movie.id}/credits?api_key=${ENV.TMDB_API_KEY}`);
+                const creditsData = await creditsResponse.json();
+                
+                // Find director from crew
+                const director = creditsData.crew?.find((person: any) => person.job === 'Director')?.name || 'Unknown Director';
+                
+                return {
+                  id: movie.id.toString(),
+                  title: movie.title,
+                  year: movie.release_date?.split('-')[0] || year.toString(),
+                  poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
+                  rating: null,
+                  genre: movie.genre_ids || [],
+                  director: director,
+                  runtime: movie.runtime || 0,
+                };
+              } catch (error) {
+                console.error(`Error fetching credits for movie ${movie.id}:`, error);
+                return {
+                  id: movie.id.toString(),
+                  title: movie.title,
+                  year: movie.release_date?.split('-')[0] || year.toString(),
+                  poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
+                  rating: null,
+                  genre: movie.genre_ids || [],
+                  director: 'Unknown Director',
+                  runtime: movie.runtime || 0,
+                };
+              }
+            })
+          );
+          
+          console.log('Setting new & noteworthy movies:', moviesWithDirectors.map(m => m.title));
+          setPopularByYearData(prev => ({ ...prev, [yearName]: moviesWithDirectors }));
+        }
+      } else if (isEpicMarathons) {
+        console.log('Fetching epic marathon movies');
+        // Fetch epic marathon movies (over 150 minutes runtime)
+        const url = `${ENV.TMDB_BASE_URL}/discover/movie?api_key=${ENV.TMDB_API_KEY}&with_runtime.gte=150&vote_average.gte=7&vote_count.gte=500&sort_by=popularity.desc&page=1`;
+        const response = await fetch(url);
+        const data = await response.json();
+        
+        if (data.results) {
+          // Fetch director information for each movie
+          const moviesWithDirectors = await Promise.all(
+            data.results.slice(0, 6).map(async (movie: any) => {
+              try {
+                // Get movie credits to find director
+                const creditsResponse = await fetch(`${ENV.TMDB_BASE_URL}/movie/${movie.id}/credits?api_key=${ENV.TMDB_API_KEY}`);
+                const creditsData = await creditsResponse.json();
+                
+                // Find director from crew
+                const director = creditsData.crew?.find((person: any) => person.job === 'Director')?.name || 'Unknown Director';
+                
+                return {
+                  id: movie.id.toString(),
+                  title: movie.title,
+                  year: movie.release_date?.split('-')[0] || year.toString(),
+                  poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
+                  rating: null,
+                  genre: movie.genre_ids || [],
+                  director: director,
+                  runtime: movie.runtime || 0,
+                };
+              } catch (error) {
+                console.error(`Error fetching credits for movie ${movie.id}:`, error);
+                return {
+                  id: movie.id.toString(),
+                  title: movie.title,
+                  year: movie.release_date?.split('-')[0] || year.toString(),
+                  poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
+                  rating: null,
+                  genre: movie.genre_ids || [],
+                  director: 'Unknown Director',
+                  runtime: movie.runtime || 0,
+                };
+              }
+            })
+          );
+          
+          console.log('Setting epic marathon movies:', moviesWithDirectors.map(m => m.title));
+          setPopularByYearData(prev => ({ ...prev, [yearName]: moviesWithDirectors }));
+        }
+      } else if (isFamilyFavorites) {
+        console.log('Fetching family favorite movies');
+        // Fetch family favorite movies
+        const url = `${ENV.TMDB_BASE_URL}/discover/movie?api_key=${ENV.TMDB_API_KEY}&with_genres=${familyGenreId}&sort_by=vote_average.desc&vote_average.gte=6&vote_count.gte=500&page=1`;
+        const response = await fetch(url);
+        const data = await response.json();
+        
+        if (data.results) {
+          // Fetch director information for each movie
+          const moviesWithDirectors = await Promise.all(
+            data.results.slice(0, 6).map(async (movie: any) => {
+              try {
+                // Get movie credits to find director
+                const creditsResponse = await fetch(`${ENV.TMDB_BASE_URL}/movie/${movie.id}/credits?api_key=${ENV.TMDB_API_KEY}`);
+                const creditsData = await creditsResponse.json();
+                
+                // Find director from crew
+                const director = creditsData.crew?.find((person: any) => person.job === 'Director')?.name || 'Unknown Director';
+                
+                return {
+                  id: movie.id.toString(),
+                  title: movie.title,
+                  year: movie.release_date?.split('-')[0] || year.toString(),
+                  poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
+                  rating: null,
+                  genre: movie.genre_ids || [],
+                  director: director,
+                  runtime: movie.runtime || 0,
+                };
+              } catch (error) {
+                console.error(`Error fetching credits for movie ${movie.id}:`, error);
+                return {
+                  id: movie.id.toString(),
+                  title: movie.title,
+                  year: movie.release_date?.split('-')[0] || year.toString(),
+                  poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
+                  rating: null,
+                  genre: movie.genre_ids || [],
+                  director: 'Unknown Director',
+                  runtime: movie.runtime || 0,
+                };
+              }
+            })
+          );
+          
+          console.log('Setting family favorite movies:', moviesWithDirectors.map(m => m.title));
+          setPopularByYearData(prev => ({ ...prev, [yearName]: moviesWithDirectors }));
+        }
+      } else if (isLaughOutLoud) {
+        console.log('Fetching laugh out loud movies');
+        // Fetch comedy movies
+        const url = `${ENV.TMDB_BASE_URL}/discover/movie?api_key=${ENV.TMDB_API_KEY}&with_genres=${comedyGenreId}&sort_by=popularity.desc&vote_average.gte=6&vote_count.gte=500&page=1`;
+        const response = await fetch(url);
+        const data = await response.json();
+        
+        if (data.results) {
+          // Fetch director information for each movie
+          const moviesWithDirectors = await Promise.all(
+            data.results.slice(0, 6).map(async (movie: any) => {
+              try {
+                // Get movie credits to find director
+                const creditsResponse = await fetch(`${ENV.TMDB_BASE_URL}/movie/${movie.id}/credits?api_key=${ENV.TMDB_API_KEY}`);
+                const creditsData = await creditsResponse.json();
+                
+                // Find director from crew
+                const director = creditsData.crew?.find((person: any) => person.job === 'Director')?.name || 'Unknown Director';
+                
+                return {
+                  id: movie.id.toString(),
+                  title: movie.title,
+                  year: movie.release_date?.split('-')[0] || year.toString(),
+                  poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
+                  rating: null,
+                  genre: movie.genre_ids || [],
+                  director: director,
+                  runtime: movie.runtime || 0,
+                };
+              } catch (error) {
+                console.error(`Error fetching credits for movie ${movie.id}:`, error);
+                return {
+                  id: movie.id.toString(),
+                  title: movie.title,
+                  year: movie.release_date?.split('-')[0] || year.toString(),
+                  poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
+                  rating: null,
+                  genre: movie.genre_ids || [],
+                  director: 'Unknown Director',
+                  runtime: movie.runtime || 0,
+                };
+              }
+            })
+          );
+          
+          console.log('Setting laugh out loud movies:', moviesWithDirectors.map(m => m.title));
+          setPopularByYearData(prev => ({ ...prev, [yearName]: moviesWithDirectors }));
+        }
+      } else {
+        // Use discover endpoint with year filter
+        const url = `${ENV.TMDB_BASE_URL}/discover/movie?api_key=${ENV.TMDB_API_KEY}&primary_release_year=${year}&sort_by=popularity.desc&vote_average.gte=6&vote_count.gte=100&page=1`;
+        const response = await fetch(url);
+        const data = await response.json();
+        
+        if (data.results) {
+          // Fetch director information for each movie
+          const moviesWithDirectors = await Promise.all(
+            data.results.slice(0, 6).map(async (movie: any) => {
+              try {
+                // Get movie credits to find director
+                const creditsResponse = await fetch(`${ENV.TMDB_BASE_URL}/movie/${movie.id}/credits?api_key=${ENV.TMDB_API_KEY}`);
+                const creditsData = await creditsResponse.json();
+                
+                // Find director from crew
+                const director = creditsData.crew?.find((person: any) => person.job === 'Director')?.name || 'Unknown Director';
+                
+                return {
+                  id: movie.id.toString(),
+                  title: movie.title,
+                  year: movie.release_date?.split('-')[0] || year.toString(),
+                  poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
+                  rating: null,
+                  genre: movie.genre_ids || [],
+                  director: director,
+                  runtime: movie.runtime || 0,
+                };
+              } catch (error) {
+                console.error(`Error fetching credits for movie ${movie.id}:`, error);
+                return {
+                  id: movie.id.toString(),
+                  title: movie.title,
+                  year: movie.release_date?.split('-')[0] || year.toString(),
+                  poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
+                  rating: null,
+                  genre: movie.genre_ids || [],
+                  director: 'Unknown Director',
+                  runtime: movie.runtime || 0,
+                };
+              }
+            })
+          );
+          
+          setPopularByYearData(prev => ({ ...prev, [yearName]: moviesWithDirectors }));
+        }
+      }
+    } catch (error) {
+      console.error(`Error fetching popular movies for ${year}:`, error);
+    } finally {
+      setPopularByYearLoading(prev => ({ ...prev, [yearName]: false }));
+    }
+  };
+
+  // Fetch all popular movies by year when Tab 2 is active
+  useEffect(() => {
+    if (activeTab === 2) {
+      // Clear existing data first
+      setPopularByYearData({});
+                      popularYearRows.forEach(yearRow => {
+                  fetchPopularMoviesByYear(yearRow.year, yearRow.name, yearRow.isHistoricalEpic, yearRow.isAnimation, yearRow.isHorror, yearRow.isDocumentary, yearRow.isCriticallyAcclaimed, yearRow.isNewAndNoteworthy, yearRow.isEpicMarathons, yearRow.isFamilyFavorites, yearRow.isLaughOutLoud);
+                });
+    }
   }, [activeTab]);
 
   // Local state for watched/saved toggles (mocked per post)
@@ -1242,6 +1833,20 @@ const FeedScreen: React.FC<FeedScreenProps> = ({ onPressMovie, onTabPress, onFee
       {activeTab === 0 || activeTab === 1 ? (
         <ScrollView style={styles.feedContent} contentContainerStyle={{ paddingHorizontal: 8, paddingTop: 24, paddingBottom: 24 }}>
           {activeTab === 0 && (
+            <View>
+              {/* Genre Rows */}
+              <GenreRows 
+                onPressMovie={onPressMovie}
+                isMovieSaved={isMovieSaved}
+                isMovieWatched={isMovieWatched}
+                getMovieRating={getMovieRating}
+                getMovieRecommendation={getMovieRecommendation}
+                getRatingIcon={getRatingIcon}
+                getRecommendationIcon={getRecommendationIcon}
+              />
+            </View>
+          )}
+        {activeTab === 1 && (
             <View style={{ marginBottom: 32 }}>
               {trendingLoading && <ActivityIndicator color="#4a90e2" style={{ marginVertical: 24 }} />}
               {trendingError && <Text style={{ color: '#FF6B6B', textAlign: 'center', marginVertical: 12 }}>{trendingError}</Text>}
@@ -1254,7 +1859,7 @@ const FeedScreen: React.FC<FeedScreenProps> = ({ onPressMovie, onTabPress, onFee
                   showsVerticalScrollIndicator={false}
                   scrollEnabled={false}
                   contentContainerStyle={styles.trendingGridContainer}
-                  renderItem={({ item }) => (
+                  renderItem={({ item, index }) => (
             <TouchableOpacity 
                     style={styles.trendingGridItem}
                     activeOpacity={0.8}
@@ -1265,6 +1870,11 @@ const FeedScreen: React.FC<FeedScreenProps> = ({ onPressMovie, onTabPress, onFee
                     }}
                   >
                     <Image source={{ uri: item.poster }} style={styles.trendingGridPoster} />
+                    
+                    {/* Trending number badge */}
+                    <View style={styles.trendingNumberBadge}>
+                      <Text style={styles.trendingNumberText}>#{index + 1}</Text>
+                    </View>
                     
                     {/* Rating icons */}
                     <View style={styles.trendingGridTopIcons}>
@@ -1309,216 +1919,113 @@ const FeedScreen: React.FC<FeedScreenProps> = ({ onPressMovie, onTabPress, onFee
         )}
         </View>
             )}
-        {activeTab === 1 && (
-          <ScrollView style={styles.feedContent} showsVerticalScrollIndicator={false}>
-            {/* Genre Rows */}
-            <GenreRows 
-              onPressMovie={onPressMovie}
-              isMovieSaved={isMovieSaved}
-              isMovieWatched={isMovieWatched}
-              getMovieRating={getMovieRating}
-              getMovieRecommendation={getMovieRecommendation}
-              getRatingIcon={getRatingIcon}
-              getRecommendationIcon={getRecommendationIcon}
-            />
-          </ScrollView>
-        )}
         </ScrollView>
       ) : null}
       {activeTab === 2 && (
-        <View style={{ flex: 1, backgroundColor: '#000', paddingTop: 0 }}>
-          <FlatList
-            data={socialFeed}
-            keyExtractor={item => item.id}
-            contentContainerStyle={{ paddingBottom: 32 }}
-            showsVerticalScrollIndicator={false}
-            style={{ flex: 1 }}
-            ItemSeparatorComponent={renderFeedSeparator}
-            refreshing={feedRefreshing}
-            onRefresh={onFeedRefresh}
-            refreshControl={
-              <RefreshControl
-                refreshing={feedRefreshing}
-                onRefresh={onFeedRefresh}
-                tintColor="#888"
-                colors={["#888"]}
-                progressBackgroundColor="#000"
-              />
-            }
-            ListEmptyComponent={() => (
-              <View style={{ 
-                flex: 1, 
-                justifyContent: 'center', 
-                alignItems: 'center', 
-                paddingTop: 100,
-                paddingHorizontal: 20
+        <ScrollView style={styles.feedContent} contentContainerStyle={{ paddingHorizontal: 8, paddingTop: 24, paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
+          {/* Popular Movies by Year Rows */}
+          {popularYearRows.map((yearRow, index) => (
+            <View key={yearRow.name} style={{ marginBottom: 32 }}>
+              <View style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: 16,
+                paddingHorizontal: 8,
               }}>
-                <Text style={{ 
-                  color: '#888', 
-                  fontSize: 16, 
+                <Text style={{
+                  color: '#fff',
+                  fontSize: 18,
+                  fontWeight: '600',
                   fontFamily: 'monospace',
-                  textAlign: 'center',
-                  lineHeight: 24
                 }}>
-                  No activities yet{'\n'}
-                  Start watching and reviewing movies
+                  {yearRow.name}
+                </Text>
+                <Text style={{
+                  color: '#888',
+                  fontSize: 12,
+                  fontFamily: 'monospace',
+                }}>
+                  {popularByYearData[yearRow.name]?.length || 0} movies
                 </Text>
               </View>
-            )}
-            renderItem={({ item }) => (
-              <View style={{
-                backgroundColor: '#000',
-                marginHorizontal: 0,
-                marginBottom: 32,
-                padding: 0,
-              }}>
-          {/* User row */}
-          <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, paddingTop: 18, paddingBottom: 8 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-              {item.id === '0' ? (
-                <>
-                  <Image
-                    source={{ uri: 'https://randomuser.me/api/portraits/men/24.jpg' }}
-                    style={{ width: 28, height: 28, borderRadius: 14, marginRight: -8, borderWidth: 1.5, borderColor: '#888', zIndex: 2 }}
-                  />
-                  <Image
-                    source={{ uri: 'https://randomuser.me/api/portraits/women/44.jpg' }}
-                    style={{ width: 28, height: 28, borderRadius: 14, marginRight: 10, borderWidth: 1.5, borderColor: '#888', zIndex: 1 }}
-                  />
-                  <View style={{ flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', marginRight: 6 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                      <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 15 }}>Lucas Martin & Sarah Chen</Text>
-                      <Text style={{ color: '#444', fontSize: 15, marginLeft: 8 }}>· {item.time}</Text>
-                    </View>
-                    <Text style={{ color: '#888', fontSize: 15, marginTop: 2 }}>@lucasmartin & @cinemafanatic</Text>
-                  </View>
-                </>
-              ) : (
-                <>
-                  <TouchableOpacity 
-                    onPress={() => {
-                      if (onOpenProfileOverlay) {
-                        // Open profile as overlay instead of switching tabs
-                        onOpenProfileOverlay();
-                      }
-                    }}
-                    style={{ flexDirection: 'row', alignItems: 'center' }}
-                  >
-                    {profilePictureUri ? (
-                      <Image 
-                        source={{ uri: profilePictureUri }}
-                        style={{ 
-                          width: 28, 
-                          height: 28, 
-                          borderRadius: 14, 
-                          marginRight: 10, 
-                          borderWidth: 1.5, 
-                          borderColor: '#888',
+
+              {popularByYearLoading[yearRow.name] ? (
+                <View style={{ alignItems: 'center', paddingVertical: 20 }}>
+                  <ActivityIndicator color="#fff" size="small" />
+                </View>
+              ) : popularByYearData[yearRow.name] && popularByYearData[yearRow.name].length > 0 ? (
+                <FlatList
+                  data={popularByYearData[yearRow.name]}
+                  keyExtractor={(item) => item.id}
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ paddingHorizontal: 8 }}
+                  renderItem={({ item }) => (
+                    <View style={[
+                      styles.genreRowItemContainer, 
+                      { width: yearRow.name === 'Critically Acclaimed' ? 157.5 : yearRow.name === 'Animation Excellence' || yearRow.name === 'Horror Hits' ? 135 : 90 } // 75% bigger for Critically Acclaimed, 50% bigger for Animation Excellence and Horror Hits
+                    ]}>
+                      <TouchableOpacity 
+                        style={styles.genreRowItem}
+                        activeOpacity={0.8}
+                        onPress={() => {
+                          if (typeof onPressMovie === 'function') {
+                            onPressMovie(item);
+                          }
                         }}
-                        resizeMode="cover"
-                      />
-                    ) : (
-                      <View 
-                        style={{ 
-                          width: 28, 
-                          height: 28, 
-                          borderRadius: 14, 
-                          marginRight: 10, 
-                          borderWidth: 1.5, 
-                          borderColor: '#888',
-                          backgroundColor: '#333',
-                          justifyContent: 'center',
-                          alignItems: 'center',
-                        }} 
                       >
-                        <Ionicons name="person" size={16} color="#888" />
+                        <Image source={{ uri: item.poster }} style={styles.genreRowPoster} />
+                        
+                        {/* Status icons */}
+                        <View style={styles.genreRowTopIcons}>
+                          {/* Saved icon */}
+                          {isMovieSaved && isMovieSaved(item.id) && (
+                            <View style={styles.genreRowStatusIconContainer}>
+                              <Ionicons name="bookmark" size={14} color="#fff" />
+                            </View>
+                          )}
+                          
+                          {/* Rating icon for watched movies - only show if different from recommendation */}
+                          {isMovieWatched && isMovieWatched(item.id) && getMovieRating && getMovieRating(item.id) && 
+                           getMovieRecommendation && getMovieRating(item.id) !== getMovieRecommendation(item.id) && (
+                            <View style={styles.genreRowStatusIconContainer}>
+                              <Ionicons 
+                                name={getRatingIcon && getRatingIcon(getMovieRating(item.id) || null) as any} 
+                                size={14} 
+                                color="#fff" 
+                              />
+                            </View>
+                          )}
+                          
+                          {/* Recommendation icon for watched movies - show if exists */}
+                          {isMovieWatched && isMovieWatched(item.id) && getMovieRecommendation && getMovieRecommendation(item.id) && (
+                            <View style={styles.genreRowStatusIconContainer}>
+                              <Ionicons 
+                                name={getRecommendationIcon && getRecommendationIcon(getMovieRecommendation(item.id) || null) as any} 
+                                size={14} 
+                                color="#fff" 
+                              />
+                            </View>
+                          )}
+                        </View>
+                      </TouchableOpacity>
+                      
+                      {/* Movie info underneath poster */}
+                      <View style={styles.genreRowTextContainer}>
+                        <Text style={styles.genreRowTitle} numberOfLines={1} ellipsizeMode="tail">
+                          {item.title}
+                        </Text>
+                        {item.director && <Text style={styles.genreRowDirector} numberOfLines={1}>{item.director}</Text>}
                       </View>
-                    )}
-                    <View style={{ flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center' }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                                                <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 15 }}>{item.name}</Text>
-                          <Text style={{ color: '#444', fontWeight: 'normal', fontSize: 15, marginLeft: 4 }}>·</Text>
-                                                            <Text style={{ color: '#888', fontWeight: 'normal', fontSize: 15, fontStyle: 'italic', marginLeft: 4 }}>{item.action} <Text style={{ color: '#444', fontWeight: 'normal', fontStyle: 'normal' }}>· {item.time}</Text></Text>
-                      </View>
-                      <Text style={{ color: '#888', fontSize: 15, marginTop: 2 }}>@{item.username.replace(/^@/, '')}</Text>
                     </View>
-                  </TouchableOpacity>
-                </>
-              )}
-              <View style={{ flex: 1 }} />
-              <Text style={{ color: '#888', fontSize: 11, marginLeft: 8 }}>•••</Text>
+                  )}
+                />
+              ) : null}
             </View>
-          </View>
-          {/* Movie card */}
-            <TouchableOpacity 
-              onPress={() => {
-                if (onPressMovie) {
-                  // Convert UserActivity movie to Movie type
-                  const movie: Movie = {
-                    id: item.id, // Use the activity ID as movie ID
-                    title: item.movie.title,
-                    year: item.movie.year,
-                    poster: item.movie.poster,
-                    rating: item.movie.rating,
-                    genre: item.movie.genres,
-                    director: item.movie.director,
-                    runtime: item.movie.runtime,
-                  };
-                  onPressMovie(movie);
-                }
-              }}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                backgroundColor: '#111',
-                borderRadius: 8,
-                borderWidth: 1,
-                borderColor: 'rgba(255,255,255,0.2)',
-                marginHorizontal: 14,
-                marginTop: 6,
-                padding: 12,
-                marginBottom: 10,
-                position: 'relative',
-              }}
-            >
-              <Image
-                source={{ uri: item.movie.poster }}
-                style={{
-                  width: 54,
-                  height: 80,
-                  borderRadius: 4,
-                  marginRight: 12,
-                  borderWidth: 0,
-                  backgroundColor: 'transparent',
-                }}
-              />
-              <View style={{ flex: 1 }}>
-                <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 16 }}>{item.movie.title} <Text style={{ color: '#aaa', fontWeight: 'normal' }}>({item.movie.year})</Text></Text>
-                <Text style={{ color: '#bbb', fontSize: 14, marginTop: 2 }}>Dir. {item.movie.director}</Text>
-                <Text style={{ color: '#888', fontSize: 13, marginTop: 2 }}>{item.movie.genres.slice(0, 2).join(' • ')}</Text>
-                <Text style={{ color: '#888', fontSize: 13, marginTop: 2 }}>{formatRuntime(item.movie.runtime)}</Text>
-              </View>
-            </TouchableOpacity>
-          {/* Review text */}
-           {item.review ? (
-             <Text style={{ color: '#ccc', fontSize: 15, lineHeight: 21, fontFamily: 'monospace', marginHorizontal: 18, marginBottom: 10 }}>{item.review}</Text>
-           ) : null}
-          {/* Quick actions: Mark as Watched / Save */}
-           <View style={{ flexDirection: 'row', alignItems: 'center', marginHorizontal: 18, marginBottom: 8, marginTop: 10, gap: 18 }}>
-             <TouchableOpacity onPress={() => toggleWatched(item.id)} style={{ flexDirection: 'row', alignItems: 'center', marginRight: 18 }}>
-               <Ionicons name={watchedMap[item.id] ? 'checkmark-circle' : 'checkmark-circle-outline'} size={20} color={watchedMap[item.id] ? '#fff' : '#888'} style={{ marginRight: 4 }} />
-                               <Text style={{ color: watchedMap[item.id] ? '#fff' : '#ccc', fontSize: 14, fontStyle: 'normal', fontWeight: watchedMap[item.id] ? 'bold' : 'normal' }}>{'WATCHED'}</Text>
-             </TouchableOpacity>
-             <TouchableOpacity onPress={() => toggleSaved(item.id)} style={{ flexDirection: 'row', alignItems: 'center' }}>
-               <Ionicons name={savedMap[item.id] ? 'bookmark' : 'bookmark-outline'} size={20} color={savedMap[item.id] ? '#fff' : '#888'} style={{ marginRight: 4 }} />
-               <Text style={{ color: savedMap[item.id] ? '#fff' : '#888', fontSize: 14, fontStyle: 'normal', fontWeight: savedMap[item.id] ? 'bold' : 'normal' }}>{'SAVE'}</Text>
-             </TouchableOpacity>
-           </View>
-        </View>
+          ))}
+        </ScrollView>
       )}
-    />
-  </View>
-)}
     </View>
   );
 };
@@ -1620,6 +2127,34 @@ const styles = StyleSheet.create({
     marginBottom: 6,
     borderWidth: 1.5,
     borderColor: '#333',
+  },
+  trendingNumberBadge: {
+    position: 'absolute',
+    top: 8,
+    left: 8,
+    backgroundColor: '#000000',
+    borderRadius: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 8,
+    borderWidth: 0.3,
+    borderColor: 'rgba(255, 255, 255, 0.3)',
+  },
+  trendingNumberText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: 'bold',
+    fontFamily: 'monospace',
+  },
+  staffPickStarBadge: {
+    position: 'absolute',
+    top: 8,
+    left: 8,
+    backgroundColor: '#000000',
+    borderRadius: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 8,
+    borderWidth: 0.3,
+    borderColor: 'rgba(255, 255, 255, 0.3)',
   },
   trendingGridTopIcons: {
     position: 'absolute',
