@@ -22,9 +22,9 @@ import { Header } from '../components/Header';
 import { mockPosts } from '../utils/mockData';
 import { useUserProfile } from '../context/UserProfileContext';
 import { useProfile } from '../context/ProfileContext';
-import { useFollow } from '../context/FollowContext';
+
 import { MoviePost } from '../types';
-import { useSearchMovies, useSearchPeople, useSearchTVShows, useSearchSuggestions, useDiscoverMovies, useDiscoverTVShows, useTrendingMovies } from '../hooks/useApi';
+import { useSearchMovies, useSearchPeople, useSearchSuggestions, useDiscoverMovies, useTrendingMovies } from '../hooks/useApi';
 import { getImageUrl, IMAGE_SIZES } from '../services/tmdbApi';
 import { AdvancedSearchFilters } from '../components/AdvancedSearchFilters';
 import { formatRuntime } from '../utils/runtimeUtils';
@@ -34,7 +34,6 @@ const { width } = Dimensions.get('window');
 interface SearchScreenProps {
   onTabPress?: (tab: string) => void;
   onPressMovie?: (movie: any) => void;
-  onPressTVShow?: (tvShow: any) => void;
   onPressPerson?: (person: any) => void;
   initialSearchQuery?: string;
   initialActiveFilter?: string;
@@ -47,7 +46,6 @@ const FILTER_TABS = ['All', 'Movies', 'People'];
 export const SearchScreen: React.FC<SearchScreenProps> = ({ 
   onTabPress, 
   onPressMovie, 
-  onPressTVShow, 
   onPressPerson,
   initialSearchQuery = '',
   initialActiveFilter = 'All',
@@ -56,7 +54,7 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
 }) => {
   const { userProfile } = useUserProfile();
   const { profilePictureUri } = useProfile();
-  const { followedUsers, followUser, unfollowUser, isFollowing } = useFollow();
+
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
   const [activeFilter, setActiveFilter] = useState(initialActiveFilter);
   const [isSearching, setIsSearching] = useState(false);
@@ -216,11 +214,7 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
       handleMoviePress({ ...suggestion, id: cleanId });
       setShowSuggestions(false);
       return;
-    } else if (suggestion.type === 'TV Show') {
-      const cleanId = suggestion.id.replace(/^tv_/, '');
-      handleTVShowPress({ ...suggestion, id: cleanId });
-      setShowSuggestions(false);
-      return;
+
     } else if (suggestion.type === 'Person') {
       handlePersonPress(suggestion);
       setShowSuggestions(false);
@@ -236,8 +230,7 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
     let newFilter = 'All';
     if (suggestion.type === 'Movie') {
       newFilter = 'Movies';
-    } else if (suggestion.type === 'TV Show') {
-      newFilter = 'TV Shows';
+
     } else if (suggestion.type === 'Person') {
       newFilter = 'People';
     }
@@ -253,11 +246,7 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
     }
   };
 
-  const handleTVShowPress = (tvShow: any) => {
-    if (onPressTVShow) {
-      onPressTVShow(tvShow);
-    }
-  };
+
 
   const handlePersonPress = (person: any) => {
     if (onPressPerson) {
@@ -267,30 +256,31 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
 
 
 
-  const handleFollowUser = (userId: string, username: string) => {
-    if (isFollowing(userId)) {
-      Alert.alert(
-        'Unfollow User',
-        `Are you sure you want to unfollow @${username}?`,
-        [
-          {
-            text: 'Cancel',
-            style: 'cancel',
-          },
-          {
-            text: 'Unfollow',
-            style: 'destructive',
-            onPress: () => unfollowUser(userId, username),
-          },
-        ]
-      );
-    } else {
-      followUser(userId, username);
-    }
-  };
+
 
   const handleApplyAdvancedFilters = (filters: any) => {
-    setAdvancedFilters(filters);
+    // Check if this is a reset (all filters are empty/default)
+    const isReset = !filters || 
+      (Object.keys(filters).length === 0) ||
+      (filters.sortBy === 'popularity.desc' && 
+       (!filters.withGenres || filters.withGenres.length === 0) &&
+       (!filters.withVoteAverageGte || filters.withVoteAverageGte === 0) &&
+       (!filters.withVoteCountGte || filters.withVoteCountGte === 0) &&
+       (!filters.withReleaseDateGte || filters.withReleaseDateGte === '') &&
+       (!filters.withReleaseDateLte || filters.withReleaseDateLte === '') &&
+       (!filters.withRuntimeGte || filters.withRuntimeGte === 0) &&
+       (!filters.withRuntimeLte || filters.withRuntimeLte === 0) &&
+       (!filters.withOriginalLanguage || filters.withOriginalLanguage === '') &&
+       (!filters.includeAdult || filters.includeAdult === false));
+    
+    if (isReset) {
+      // Clear all filters
+      setAdvancedFilters({});
+    } else {
+      // Set the filters
+      setAdvancedFilters(filters);
+    }
+    
     // Clear search query when using advanced filters
     setSearchQuery('');
     setIsSearching(false);
@@ -317,6 +307,24 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
     }
   }, [currentRefetch, activeFilter, refetchMovies, refetchPeople]);
 
+  // Function to determine if a movie should show its rating
+  const shouldShowRating = (movie: any) => {
+    // Only show ratings for movies with a rating of 6.0 or higher
+    if (!movie.rating || movie.rating < 6.0) return false;
+    
+    // Only show ratings for movies with enough votes (vote count > 100)
+    if (!movie.voteCount || movie.voteCount < 100) return false;
+    
+    // Only show ratings for movies released at least 6 months ago
+    const currentDate = new Date();
+    const releaseDate = new Date(movie.releaseDate);
+    const monthsSinceRelease = (currentDate.getTime() - releaseDate.getTime()) / (1000 * 60 * 60 * 24 * 30);
+    
+    if (monthsSinceRelease < 6) return false;
+    
+    return true;
+  };
+
   const renderMovieResult = ({ item }: { item: any }) => (
     <TouchableOpacity 
       style={styles.searchResult} 
@@ -328,9 +336,11 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
           source={{ uri: getImageUrl(item.poster, IMAGE_SIZES.poster.medium) || undefined }} 
           style={styles.moviePoster} 
         />
-        <View style={styles.ratingBadge}>
-          <Text style={styles.ratingText}>⭐ {item.rating}</Text>
-        </View>
+        {shouldShowRating(item) && (
+          <View style={styles.ratingBadge}>
+            <Text style={styles.ratingText}>⭐ {item.rating}</Text>
+          </View>
+        )}
       </View>
       <View style={styles.movieInfo}>
         <Text style={styles.movieTitle} numberOfLines={1}>
@@ -411,47 +421,13 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
     );
   };
 
-  const renderTVShowResult = ({ item }: { item: any }) => (
-    <TouchableOpacity 
-      style={styles.searchResult} 
-      activeOpacity={0.8}
-      onPress={() => handleTVShowPress(item)}
-    >
-      <View style={styles.moviePosterContainer}>
-        <Image 
-          source={{ uri: getImageUrl(item.poster, IMAGE_SIZES.poster.medium) || undefined }} 
-          style={styles.moviePoster} 
-        />
-        <View style={styles.ratingBadge}>
-          <Text style={styles.ratingText}>⭐ {item.rating}</Text>
-        </View>
-      </View>
-      <View style={styles.movieInfo}>
-        <Text style={styles.movieTitle} numberOfLines={1}>
-          {item.title}
-        </Text>
-        <Text style={styles.movieYear}>{item.year}</Text>
-        <Text style={styles.movieDirector} numberOfLines={1}>
-          Created by {item.creator}
-        </Text>
-        <Text style={styles.tvShowSeasons}>
-          {item.numberOfSeasons} season{item.numberOfSeasons !== 1 ? 's' : ''} • {item.numberOfEpisodes} episode{item.numberOfEpisodes !== 1 ? 's' : ''}
-        </Text>
-        <Text style={styles.movieOverview} numberOfLines={2}>
-          {item.overview}
-        </Text>
-      </View>
-    </TouchableOpacity>
-  );
+
 
 
 
   const renderSearchResult = ({ item }: { item: any }) => {
     if (activeFilter === 'People' || item._type === 'person') {
       return renderPersonResult({ item });
-    }
-    if (activeFilter === 'TV Shows' || item._type === 'tvshow') {
-      return renderTVShowResult({ item });
     }
     return renderMovieResult({ item });
   };
@@ -500,7 +476,6 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
       <Text style={styles.loadingText}>
         {activeFilter === 'All' ? 'Searching...' :
          activeFilter === 'Movies' ? 'Searching for movies...' :
-         activeFilter === 'TV Shows' ? 'Searching for TV shows...' :
          activeFilter === 'People' ? 'Searching for people...' :
          activeFilter === 'Users' ? 'Searching for users...' :
          'Searching...'}
@@ -615,9 +590,7 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
                 if (activeFilter === 'Movies') {
                   // Find the best movie suggestion
                   topSuggestion = suggestionsData.suggestions.find((s: any) => s.type === 'Movie');
-                } else if (activeFilter === 'TV Shows') {
-                  // Find the best TV show suggestion
-                  topSuggestion = suggestionsData.suggestions.find((s: any) => s.type === 'TV Show');
+
                 } else if (activeFilter === 'People') {
                   // Find the best person suggestion
                   topSuggestion = suggestionsData.suggestions.find((s: any) => s.type === 'Person');
@@ -648,7 +621,6 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
                       </Text>
                       <Text style={styles.suggestionMeta}>
                         {topSuggestion.type === 'Movie' ? `Movie • ${topSuggestion.year}` :
-                         topSuggestion.type === 'TV Show' ? `TV Show • ${topSuggestion.year}` :
                          `${topSuggestion.year} • Actor`}
                       </Text>
                     </View>

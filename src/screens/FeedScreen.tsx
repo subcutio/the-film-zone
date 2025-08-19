@@ -11,7 +11,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { formatRuntime } from '../utils/runtimeUtils';
 import { useProfile } from '../context/ProfileContext';
 import { useUserProfile } from '../context/UserProfileContext';
-import { useFollow } from '../context/FollowContext';
+
 import { useLibrary } from '../context/LibraryContext';
 
 const TABS = ['#DISCOVER', '#TRENDING', '#FORYOU'];
@@ -107,27 +107,11 @@ export const addUserActivity = (activity: Omit<UserActivity, 'id' | 'time' | 'co
   console.log('🎬 Social Feed: Latest activity:', newActivity.movie.title, '-', newActivity.action);
 };
 
-// Function to get combined social feed (only user activities)
-const getCombinedSocialFeed = (followedUsers: Set<string>) => {
-  // Create a mapping from user IDs to usernames
-  const userIdToUsername: { [key: string]: string } = {
-    '1': 'cinemafanatic',
-    '2': 'filmcritic_dave', 
-    '3': 'indie_movies',
-    '4': 'blockbuster_lover',
-    '5': 'movienewbie',
-  };
-  
-  // Filter activities to only show those from followed users
+// Function to get user activities (no social feed)
+const getUserActivities = () => {
+  // Only show current user's activities
   return USER_ACTIVITY_FEED.filter(activity => {
-    // Always show current user's activities
-    if (activity.username === 'christian' || activity.username === '@christian') return true;
-    
-    // Show activities from followed users
-    // Check if any followed user ID maps to this activity's username
-    return Array.from(followedUsers).some(userId => 
-      userIdToUsername[userId] === activity.username
-    );
+    return activity.username === 'christian' || activity.username === '@christian';
   });
 };
 
@@ -1042,7 +1026,7 @@ const FeedScreen: React.FC<FeedScreenProps> = ({ onPressMovie, onTabPress, onFee
   const [activeTab, setActiveTab] = useState(initialActiveTab || 0);
   const { profilePictureUri } = useProfile();
   const { userProfile } = useUserProfile();
-  const { followedUsers } = useFollow();
+
   const { library } = useLibrary();
   const [trendingMovies, setTrendingMovies] = useState<Movie[]>([]);
   const [trendingLoading, setTrendingLoading] = useState(false);
@@ -1678,7 +1662,7 @@ const FeedScreen: React.FC<FeedScreenProps> = ({ onPressMovie, onTabPress, onFee
   // Local state for watched/saved toggles (mocked per post)
   const [watchedMap, setWatchedMap] = React.useState<{ [id: string]: boolean }>({});
   const [savedMap, setSavedMap] = React.useState<{ [id: string]: boolean }>({});
-  const [socialFeed, setSocialFeed] = React.useState(getCombinedSocialFeed(followedUsers));
+  const [socialFeed, setSocialFeed] = React.useState(getUserActivities());
 
   // Helper functions to check if a movie is watched or saved
   const isMovieWatched = (movieId: string) => {
@@ -1719,14 +1703,14 @@ const FeedScreen: React.FC<FeedScreenProps> = ({ onPressMovie, onTabPress, onFee
     }
   };
 
-  // Refresh the social feed when the friends tab is active
+  // Refresh the user activities when the friends tab is active
   useEffect(() => {
     if (activeTab === 2) {
-      const currentFeed = getCombinedSocialFeed(followedUsers);
-      console.log('🎬 Social Feed: Friends tab active, feed length:', currentFeed.length);
+      const currentFeed = getUserActivities();
+      console.log('🎬 User Activities: Friends tab active, feed length:', currentFeed.length);
       setSocialFeed(currentFeed);
     }
-  }, [activeTab, followedUsers]);
+  }, [activeTab]);
 
   // Notify parent component when feed tab changes
   useEffect(() => {

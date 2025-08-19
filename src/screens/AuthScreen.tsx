@@ -17,6 +17,8 @@ import { doc, setDoc } from 'firebase/firestore';
 import { auth, db } from '../config/firebase';
 import { useLibrary } from '../context/LibraryContext';
 import ProfileSetupScreen from './ProfileSetupScreen';
+import BirthdateSetupScreen from './BirthdateSetupScreen';
+import LocationSetupScreen from './LocationSetupScreen';
 import WatchedMoviesScreen from './WatchedMoviesScreen';
 import WatchlistScreen from './WatchlistScreen';
 
@@ -28,7 +30,7 @@ interface AuthScreenProps {
   initialMode?: 'signin' | 'signup';
 }
 
-type OnboardingStep = 'auth' | 'profile' | 'watched' | 'watchlist';
+type OnboardingStep = 'auth' | 'profile' | 'birthdate' | 'location' | 'watched' | 'watchlist';
 
 interface OnboardingData {
   username: string;
@@ -74,27 +76,24 @@ export default function AuthScreen({ onAuthSuccess, onBackToOnboarding, initialM
         email: userEmail,
         firstName: firstName,
         lastName: lastName,
-        username: dataToSave.username || email.split('@')[0],
+        username: dataToSave.username ? `@${dataToSave.username}` : `@${email.split('@')[0]}`,
         displayName: `${firstName} ${lastName}`,
         dateOfBirth: dataToSave.dateOfBirth,
         location: dataToSave.location,
         joinDate: new Date().toISOString(),
-        followersCount: 0,
-        followingCount: 0,
         watchedMovies: dataToSave.watchedMovies,
         savedMovies: dataToSave.watchlistMovies,
         genres: dataToSave.genres,
         totalHoursWatched: dataToSave.totalHoursWatched,
-        reviews: [],
+
         activities: [],
-        followedUsers: [],
-        followers: [],
         bio: '',
         verified: false,
         instagram: '',
         twitter: '',
       });
       console.log('User profile saved to Firestore with genres:', dataToSave.genres);
+      console.log('Username saved to Firebase:', dataToSave.username ? `@${dataToSave.username}` : `@${email.split('@')[0]}`);
     } catch (error) {
       console.error('Error saving user profile:', error);
     }
@@ -191,8 +190,18 @@ export default function AuthScreen({ onAuthSuccess, onBackToOnboarding, initialM
     }
   };
 
-  const handleProfileComplete = (profileData: { username: string; dateOfBirth: string; location: string }) => {
-    setOnboardingData(prev => ({ ...prev, ...profileData }));
+  const handleProfileComplete = (profileData: { username: string }) => {
+    setOnboardingData(prev => ({ ...prev, username: profileData.username }));
+    setOnboardingStep('birthdate');
+  };
+
+  const handleBirthdateComplete = (birthdate: string) => {
+    setOnboardingData(prev => ({ ...prev, dateOfBirth: birthdate }));
+    setOnboardingStep('location');
+  };
+
+  const handleLocationComplete = (location: string) => {
+    setOnboardingData(prev => ({ ...prev, location }));
     setOnboardingStep('watched');
   };
 
@@ -241,8 +250,14 @@ export default function AuthScreen({ onAuthSuccess, onBackToOnboarding, initialM
       case 'profile':
         setOnboardingStep('auth');
         break;
-      case 'watched':
+      case 'birthdate':
         setOnboardingStep('profile');
+        break;
+      case 'location':
+        setOnboardingStep('birthdate');
+        break;
+      case 'watched':
+        setOnboardingStep('location');
         break;
       case 'watchlist':
         setOnboardingStep('watched');
@@ -270,6 +285,24 @@ export default function AuthScreen({ onAuthSuccess, onBackToOnboarding, initialM
     return (
       <ProfileSetupScreen
         onComplete={handleProfileComplete}
+        onBack={handleOnboardingBack}
+      />
+    );
+  }
+
+  if (onboardingStep === 'birthdate') {
+    return (
+      <BirthdateSetupScreen
+        onComplete={handleBirthdateComplete}
+        onBack={handleOnboardingBack}
+      />
+    );
+  }
+
+  if (onboardingStep === 'location') {
+    return (
+      <LocationSetupScreen
+        onComplete={handleLocationComplete}
         onBack={handleOnboardingBack}
       />
     );

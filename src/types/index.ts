@@ -28,6 +28,7 @@ export interface Movie {
   rating: number;
   genre: string[];
   director: string;
+  directorId?: string | null;
   runtime: string;
   overview?: string;
   // TV-specific fields (optional)

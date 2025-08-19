@@ -90,6 +90,7 @@ export const AdvancedSearchFilters: React.FC<AdvancedSearchFiltersProps> = ({
 
   const handleReset = () => {
     const resetFilters: Partial<AdvancedFilters> = {
+      sortBy: 'popularity.desc', // Reset to default sort
       withGenres: [],
       withVoteAverageGte: 0,
       withVoteCountGte: 0,
@@ -341,7 +342,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   resetButtonText: {
-    color: '#4ECDC4',
+    color: '#fff',
     fontSize: 14,
     fontWeight: '500',
   },
@@ -372,8 +373,8 @@ const styles = StyleSheet.create({
     borderColor: '#333',
   },
   optionButtonActive: {
-    backgroundColor: '#4ECDC4',
-    borderColor: '#4ECDC4',
+    backgroundColor: '#333',
+    borderColor: '#fff',
   },
   optionButtonText: {
     color: '#fff',
@@ -381,7 +382,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   optionButtonTextActive: {
-    color: '#000',
+    color: '#fff',
     fontWeight: '600',
   },
   genresContainer: {
@@ -398,8 +399,8 @@ const styles = StyleSheet.create({
     borderColor: '#333',
   },
   genreButtonActive: {
-    backgroundColor: '#4ECDC4',
-    borderColor: '#4ECDC4',
+    backgroundColor: '#333',
+    borderColor: '#fff',
   },
   genreButtonText: {
     color: '#fff',
@@ -407,7 +408,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   genreButtonTextActive: {
-    color: '#000',
+    color: '#fff',
     fontWeight: '600',
   },
   yearContainer: {
@@ -450,7 +451,7 @@ const styles = StyleSheet.create({
     borderTopColor: '#333',
   },
   applyButton: {
-    backgroundColor: '#4ECDC4',
+    backgroundColor: '#fff',
     borderRadius: 8,
     paddingVertical: 16,
     alignItems: 'center',

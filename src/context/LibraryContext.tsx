@@ -13,7 +13,7 @@ export type Movie = {
   genre?: string;
   runtime?: string;
   dateAdded: string;
-  isWatched?: boolean;
+  isWatched?: boolean | string; // Allow both boolean and string for Firebase compatibility
   watchStatus?: 'watched' | 'plan' | 'rewatching' | 'dropped' | 'paused';
   watchedDates?: string[];
   watchedWith?: string[];

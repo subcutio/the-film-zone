@@ -9,11 +9,9 @@ import { PostThreadScreen } from './PostThreadScreen';
 import { TrendingMoviesScreen } from './TrendingMoviesScreen';
 
 import { CreatePostModalContent } from './CreatePostScreen';
-import { FollowersFollowingScreen } from './FollowersFollowingScreen';
 import { SettingsScreen } from './SettingsScreen';
 import { EditProfileScreen } from './EditProfileScreen';
 import MovieDetailsScreen from './MovieDetailsScreen';
-import TVShowDetailsScreen from './TVShowDetailsScreen';
 import PersonDetailsScreen from './PersonDetailsScreen';
 import LibraryScreen from './LibraryScreen';
 import MovieListScreen from './MovieListScreen';
@@ -29,12 +27,12 @@ import WatchStatsScreen from './WatchStatsScreen';
 import { MoviePost as MoviePostType, Movie, MovieActivityPost } from '../types';
 import { Movie as LibraryMovie } from '../context/LibraryContext';
 import { mockMovies } from '../utils/mockData';
+import { getMovieDetails } from '../services/tmdbApi';
 
 export const MainScreen: React.FC = () => {
   const [activeTab, setActiveTab] = useState('home');
   const [selectedThreadPost, setSelectedThreadPost] = useState<MoviePostType | null>(null);
   const [selectedMovie, setSelectedMovie] = useState<Movie | null>(null);
-  const [selectedTVShow, setSelectedTVShow] = useState<any | null>(null);
   const [selectedPerson, setSelectedPerson] = useState<string | null>(null);
   const [selectedUser, setSelectedUser] = useState<any | null>(null);
   const [newPost, setNewPost] = useState<MovieActivityPost | null>(null);
@@ -84,9 +82,7 @@ export const MainScreen: React.FC = () => {
   // Watch Stats screen state
   const [showWatchStats, setShowWatchStats] = useState(false);
   
-  // Followers/Following screen state
-  const [showFollowersFollowing, setShowFollowersFollowing] = useState(false);
-  const [followersFollowingTab, setFollowersFollowingTab] = useState<'followers' | 'following'>('followers');
+
   
   // Settings screen state
   const [showSettings, setShowSettings] = useState(false);
@@ -118,56 +114,75 @@ export const MainScreen: React.FC = () => {
 
   // Helper function to navigate to a screen and update the stack
   const navigateToScreen = (type: string, data: any) => {
-    setNavigationStack(prev => [...prev, { type, data }]);
+    console.log('navigateToScreen called with:', { type, data });
+    
+    // Add to navigation stack
+    setNavigationStack(prev => {
+      const newStack = [...prev, { type, data }];
+      console.log('Updated navigation stack:', newStack);
+      return newStack;
+    });
     
     switch (type) {
       case 'movie':
+        console.log('Setting selectedMovie:', data);
         setSelectedMovie(data);
-        setSelectedTVShow(null);
-        setSelectedPerson(null);
-        setSelectedUser(null);
-        setSelectedThreadPost(null);
-        break;
-      case 'tvshow':
-        setSelectedTVShow(data);
-        setSelectedMovie(null);
         setSelectedPerson(null);
         setSelectedUser(null);
         setSelectedThreadPost(null);
         break;
       case 'person':
+        console.log('Setting selectedPerson:', data);
         setSelectedPerson(data);
-        setSelectedMovie(null);
-        setSelectedTVShow(null);
+        setSelectedMovie(null); // Clear selectedMovie to show PersonDetailsScreen
         setSelectedUser(null);
         setSelectedThreadPost(null);
         break;
       case 'user':
         setSelectedUser(data);
         setSelectedMovie(null);
-        setSelectedTVShow(null);
         setSelectedPerson(null);
         setSelectedThreadPost(null);
         break;
       case 'thread':
         setSelectedThreadPost(data);
         setSelectedMovie(null);
-        setSelectedTVShow(null);
         setSelectedPerson(null);
+        break;
+      case 'editProfile':
+        setShowEditProfile(true);
+        setSelectedMovie(null);
+        setSelectedPerson(null);
+        setSelectedThreadPost(null);
+        break;
+      case 'settings':
+        setShowSettings(true);
+        setSelectedMovie(null);
+        setSelectedPerson(null);
+        setSelectedThreadPost(null);
+        break;
+      case 'settings':
+        setShowSettings(true);
+        setSelectedMovie(null);
+        setSelectedPerson(null);
+        setSelectedThreadPost(null);
         break;
     }
   };
 
   // Helper function to go back to previous screen
   const goBack = () => {
+    console.log('goBack called');
     setNavigationStack(prev => {
+      console.log('Current navigation stack before going back:', prev);
       const newStack = [...prev];
       newStack.pop(); // Remove current screen
+      console.log('Navigation stack after removing current screen:', newStack);
       
       if (newStack.length === 0) {
+        console.log('No more screens in stack, clearing all selections');
         // No more screens in stack, clear all selections
         setSelectedMovie(null);
-        setSelectedTVShow(null);
         setSelectedPerson(null);
         setSelectedThreadPost(null);
         return [];
@@ -175,40 +190,44 @@ export const MainScreen: React.FC = () => {
       
       // Navigate to the previous screen
       const previousScreen = newStack[newStack.length - 1];
+      console.log('Navigating to previous screen:', previousScreen);
       switch (previousScreen.type) {
         case 'movie':
+          console.log('Setting selectedMovie:', previousScreen.data);
           setSelectedMovie(previousScreen.data);
-          setSelectedTVShow(null);
-          setSelectedPerson(null);
-          setSelectedUser(null);
-          setSelectedThreadPost(null);
-          break;
-        case 'tvshow':
-          setSelectedTVShow(previousScreen.data);
-          setSelectedMovie(null);
           setSelectedPerson(null);
           setSelectedUser(null);
           setSelectedThreadPost(null);
           break;
         case 'person':
+          console.log('Setting selectedPerson:', previousScreen.data);
           setSelectedPerson(previousScreen.data);
           setSelectedMovie(null);
-          setSelectedTVShow(null);
           setSelectedUser(null);
           setSelectedThreadPost(null);
           break;
         case 'user':
           setSelectedUser(previousScreen.data);
           setSelectedMovie(null);
-          setSelectedTVShow(null);
           setSelectedPerson(null);
           setSelectedThreadPost(null);
           break;
         case 'thread':
           setSelectedThreadPost(previousScreen.data);
           setSelectedMovie(null);
-          setSelectedTVShow(null);
           setSelectedPerson(null);
+          break;
+        case 'editProfile':
+          setShowEditProfile(true);
+          setSelectedMovie(null);
+          setSelectedPerson(null);
+          setSelectedThreadPost(null);
+          break;
+        case 'settings':
+          setShowSettings(true);
+          setSelectedMovie(null);
+          setSelectedPerson(null);
+          setSelectedThreadPost(null);
           break;
       }
       
@@ -226,8 +245,8 @@ export const MainScreen: React.FC = () => {
     // If user is in any expanded page or detail page, close it and navigate to the selected tab
     if (showGenres || showDirectors || showDecades || showCompanions || 
         showLeaderboard || showRatingDistribution || showWatchStats ||
-        showFollowersFollowing || showSettings || showEditProfile ||
-        selectedMovie || selectedTVShow || selectedPerson || selectedUser || selectedThreadPost) {
+        showSettings || showEditProfile ||
+        selectedMovie || selectedPerson || selectedUser || selectedThreadPost) {
       // Close all expanded pages
       setShowGenres(false);
       setShowDirectors(false);
@@ -236,13 +255,12 @@ export const MainScreen: React.FC = () => {
       setShowLeaderboard(false);
       setShowRatingDistribution(false);
       setShowWatchStats(false);
-      setShowFollowersFollowing(false);
+
       setShowSettings(false);
       setShowEditProfile(false);
       
       // Close all detail pages and clear navigation stack
       setSelectedMovie(null);
-      setSelectedTVShow(null);
       setSelectedPerson(null);
       setSelectedUser(null);
       setSelectedThreadPost(null);
@@ -309,25 +327,25 @@ export const MainScreen: React.FC = () => {
   };
 
   const handlePressMovie = (movie: Movie | LibraryMovie) => {
-    // Convert LibraryMovie to Movie if needed
-    const convertedMovie = 'rating' in movie ? movie : convertLibraryMovieToMovie(movie);
+    console.log('handlePressMovie called with:', movie);
     
-    // If we're on the friends feed, show as overlay
-    if (activeTab === 'home' && feedActiveTab === 2) {
-      // Convert to the correct Movie type for overlay
-      const movieForOverlay: import('../types').Movie = {
-        id: convertedMovie.id,
-        title: convertedMovie.title,
-        year: convertedMovie.year,
-        poster: convertedMovie.poster,
-        rating: typeof convertedMovie.rating === 'number' ? convertedMovie.rating : 0,
-        genre: Array.isArray(convertedMovie.genre) ? convertedMovie.genre : [],
-        director: convertedMovie.director,
-        runtime: convertedMovie.runtime || '',
+    // Convert LibraryMovie to Movie if needed
+    let convertedMovie: Movie;
+    if ('dateAdded' in movie) {
+      // It's a LibraryMovie, convert to Movie
+      convertedMovie = {
+        id: movie.id,
+        title: movie.title,
+        year: typeof movie.year === 'number' ? movie.year : parseInt(movie.year?.toString() || '0'),
+        poster: movie.poster || '',
+        rating: movie.rating || 0,
+        genre: movie.genre ? [movie.genre] : [],
+        director: movie.director || '',
+        runtime: movie.runtime || ''
       };
-      setOverlayMovie(movieForOverlay);
-      setShowMovieOverlay(true);
-      return;
+    } else {
+      // It's already a Movie
+      convertedMovie = movie;
     }
     
     // Otherwise, use normal navigation
@@ -336,20 +354,7 @@ export const MainScreen: React.FC = () => {
 
   const handleBackFromMovieDetails = () => {
     console.log('Back from movie details');
-    // Clear the movie selection and return to previous screen
-    setSelectedMovie(null);
-    // Clear the navigation stack to prevent going to wrong screens
-    setNavigationStack([]);
-  };
-
-  const handlePressTVShow = (tvShow: any) => {
-    navigateToScreen('tvshow', tvShow);
-  };
-
-  const handleBackFromTVShowDetails = () => {
-    console.log('Back from TV show details');
-    setSelectedTVShow(null);
-    setNavigationStack([]);
+    goBack();
   };
 
   const handlePressPerson = (person: any) => {
@@ -372,8 +377,7 @@ export const MainScreen: React.FC = () => {
 
   const handleBackFromPersonDetails = () => {
     console.log('Back from person details');
-    setSelectedPerson(null);
-    setNavigationStack([]);
+    goBack();
   };
 
   const handleBackFromUserDetails = () => {
@@ -488,48 +492,55 @@ export const MainScreen: React.FC = () => {
     setShowWatchStats(false);
   };
 
-  const handleOpenFollowersFollowing = (tab: 'followers' | 'following') => {
-    setFollowersFollowingTab(tab);
-    setShowFollowersFollowing(true);
-  };
 
-  const handleBackFromFollowersFollowing = () => {
-    setShowFollowersFollowing(false);
-  };
 
   const handleOpenSettings = () => {
+    console.log('handleOpenSettings called');
+    // Clear any existing navigation stack and start fresh with settings
+    setNavigationStack([{ type: 'settings', data: {} }]);
     setShowSettings(true);
+    setSelectedMovie(null);
+    setSelectedPerson(null);
+    setSelectedThreadPost(null);
   };
 
   const handleBackFromSettings = () => {
+    console.log('Back from settings');
     setShowSettings(false);
+    // Clear the navigation stack since we're going back to the main app
+    setNavigationStack([]);
   };
 
   const handleOpenEditProfile = () => {
     console.log('handleOpenEditProfile called');
     setShowEditProfile(true);
-    console.log('showEditProfile set to true');
   };
 
   const handleBackFromEditProfile = () => {
+    console.log('Back from edit profile');
     setShowEditProfile(false);
+    // If we came from settings, make sure settings is still shown
+    if (navigationStack.length > 0 && navigationStack[navigationStack.length - 1].type === 'settings') {
+      setShowSettings(true);
+    }
   };
 
   const renderScreen = () => {
+    // Handle overlay screens first
     if (showProfileOverlay) {
       return (
         <ProfileScreen 
           onPressMovie={handlePressMovie}
-          showBackButton={true}
-          onBack={() => {
-            setShowProfileOverlay(false);
-            // Ensure we're on the home tab (which contains the friends feed)
-            setActiveTab('home');
-            // Ensure the friends tab is active within the feed
-            setFeedActiveTab(2);
-          }}
-          onOpenFollowersFollowing={handleOpenFollowersFollowing}
+          onOpenGenres={handleOpenGenres}
+          onOpenDirectors={handleOpenDirectors}
+          onOpenDecades={handleOpenDecades}
+          onOpenCompanions={handleOpenCompanions}
+          onOpenLeaderboard={handleOpenLeaderboard}
+          onOpenRatingDistribution={handleOpenRatingDistribution}
+          onOpenWatchStats={handleOpenWatchStats}
           onOpenSettings={handleOpenSettings}
+          showBackButton={true}
+          onBack={() => setShowProfileOverlay(false)}
         />
       );
     }
@@ -538,31 +549,20 @@ export const MainScreen: React.FC = () => {
       return (
         <MovieDetailsScreen 
           route={{ params: { movieId: overlayMovie.id } }}
-          onBack={() => {
-            setShowMovieOverlay(false);
-            setOverlayMovie(null);
-            // Ensure we're on the home tab (which contains the friends feed)
-            setActiveTab('home');
-            // Ensure the friends tab is active within the feed
-            setFeedActiveTab(2);
-          }}
+          onBack={() => setShowMovieOverlay(false)}
           onAddUserAction={action => setMovieActivityPosts(prev => [action, ...prev])}
           onPressPerson={handlePressPerson}
         />
       );
     }
 
+    // Handle detail screens
     if (selectedThreadPost) {
       return (
-        <View style={{ flex: 1 }}>
-          {/* Header with back button and title */}
-          <View style={{ padding: 16, paddingTop: 60, backgroundColor: '#000', borderBottomWidth: 0.5, borderBottomColor: '#222', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <Text style={{ color: '#1DA1F2', fontSize: 16 }} onPress={handleBackFromThread}>&lt; Back</Text>
-            <Text style={{ color: '#fff', fontSize: 18, fontWeight: 'bold' }}>Post</Text>
-            <View style={{ width: 40 }} />
-          </View>
-          <PostThreadScreen post={selectedThreadPost} onGoBack={handleBackFromThread} />
-        </View>
+        <PostThreadScreen 
+          post={selectedThreadPost}
+          onGoBack={() => setSelectedThreadPost(null)}
+        />
       );
     }
 
@@ -577,46 +577,47 @@ export const MainScreen: React.FC = () => {
       );
     }
 
-    if (selectedTVShow) {
-      return (
-        <TVShowDetailsScreen 
-          route={{ params: { tvShowId: selectedTVShow.id } }}
-          onBack={handleBackFromTVShowDetails}
-        />
-      );
-    }
-
     if (selectedPerson) {
       return (
         <PersonDetailsScreen 
           route={{ params: { personId: selectedPerson } }}
           onBack={handleBackFromPersonDetails}
           onPressMovie={movieId => {
-            // Convert to Movie type expected by handlePressMovie
-            const movie: Movie = {
-              id: movieId,
-              title: '',
-              year: 0,
-              poster: '',
-              rating: 0,
-              genre: [],
-              director: '',
-              runtime: ''
-            };
-            navigateToScreen('movie', movie);
-          }}
-          onPressTVShow={tvShowId => {
-            const tvShow = {
-              id: tvShowId,
-              title: '',
-              year: '',
-              director: '',
-              poster: '',
-              dateAdded: '',
-              genre: '',
-              runtime: ''
-            };
-            navigateToScreen('tvshow', tvShow);
+            console.log('onPressMovie called with movieId:', movieId);
+            console.log('Current navigation stack before fetching movie:', navigationStack);
+            
+            // Fetch the full movie details before navigating
+            getMovieDetails(movieId)
+              .then(movieData => {
+                console.log('Movie details fetched successfully:', movieData);
+                const movie: Movie = {
+                  id: movieId,
+                  title: movieData.title || '',
+                  year: movieData.year || 0,
+                  poster: movieData.poster || '',
+                  rating: movieData.rating || 0,
+                  genre: movieData.genre || [],
+                  director: movieData.director || '',
+                  runtime: movieData.runtime || ''
+                };
+                console.log('Created movie object:', movie);
+                navigateToScreen('movie', movie);
+              })
+              .catch(error => {
+                console.error('Error fetching movie details:', error);
+                // Fallback to basic movie object
+                const movie: Movie = {
+                  id: movieId,
+                  title: '',
+                  year: 0,
+                  poster: '',
+                  rating: 0,
+                  genre: [],
+                  director: '',
+                  runtime: ''
+                };
+                navigateToScreen('movie', movie);
+              });
           }}
         />
       );
@@ -628,20 +629,18 @@ export const MainScreen: React.FC = () => {
           onPressMovie={handlePressMovie}
           showBackButton={true}
           onBack={handleBackFromUserDetails}
-          onOpenFollowersFollowing={handleOpenFollowersFollowing}
           onOpenSettings={handleOpenSettings}
           selectedUser={selectedUser}
         />
       );
     }
 
-    if (showFollowersFollowing) {
+
+
+    if (showEditProfile) {
       return (
-        <FollowersFollowingScreen
-          onBack={handleBackFromFollowersFollowing}
-          initialTab={followersFollowingTab}
-          onPressUser={handlePressUser}
-          selectedUser={selectedUser}
+        <EditProfileScreen
+          onBack={handleBackFromEditProfile}
         />
       );
     }
@@ -651,14 +650,6 @@ export const MainScreen: React.FC = () => {
         <SettingsScreen
           onBack={handleBackFromSettings}
           onOpenEditProfile={handleOpenEditProfile}
-        />
-      );
-    }
-
-    if (showEditProfile) {
-      return (
-        <EditProfileScreen
-          onBack={handleBackFromEditProfile}
         />
       );
     }
@@ -793,9 +784,7 @@ export const MainScreen: React.FC = () => {
         return <SearchScreen 
           onTabPress={handleTabPress} 
           onPressMovie={handlePressMovie}
-          onPressTVShow={handlePressTVShow}
           onPressPerson={handlePressPerson}
-          onPressUser={handlePressUser}
           initialSearchQuery={searchQuery}
           initialActiveFilter={searchActiveFilter}
           onSearchQueryChange={handleSearchQueryChange}
@@ -812,7 +801,6 @@ export const MainScreen: React.FC = () => {
           onOpenLeaderboard={handleOpenLeaderboard}
           onOpenRatingDistribution={handleOpenRatingDistribution}
           onOpenWatchStats={handleOpenWatchStats}
-          onOpenFollowersFollowing={handleOpenFollowersFollowing}
           onOpenSettings={handleOpenSettings}
         />;
 
@@ -833,7 +821,7 @@ export const MainScreen: React.FC = () => {
   return (
     <View style={styles.container}>
       {renderScreen()}
-      {!showProfileOverlay && !showMovieOverlay && !selectedThreadPost && !selectedMovie && !selectedTVShow && !selectedPerson && !selectedUser && !showTrendingMovies && !showNotifications && !showGenres && !showDirectors && !showActors && !showDecades && !showCompanions && !showLeaderboard && !showRatingDistribution && !showWatchStats && !showCreatePostModal && (
+      {!showProfileOverlay && !showMovieOverlay && !selectedThreadPost && !selectedMovie && !selectedPerson && !selectedUser && !showTrendingMovies && !showNotifications && !showGenres && !showDirectors && !showActors && !showDecades && !showCompanions && !showLeaderboard && !showRatingDistribution && !showWatchStats && !showCreatePostModal && (
         <BottomNavigation activeTab={activeTab} onTabPress={handleTabPress} />
       )}
       

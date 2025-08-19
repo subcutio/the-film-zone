@@ -85,7 +85,7 @@ export const TermsScreen: React.FC<TermsScreenProps> = ({ onBack }) => {
 
           <Text style={styles.sectionTitle}>11. CONTACT INFORMATION</Text>
           <Text style={styles.paragraph}>
-            If you have any questions about these Terms & Conditions, please contact us at support@movievault.app
+            If you have any questions about these Terms & Conditions, please contact us at hello@thefilmzone.com
           </Text>
 
           <View style={styles.footer}>

@@ -288,6 +288,7 @@ export const getMovieDetails = async (movieId: string) => {
     return {
       ...formatMovie(movie),
       director: director?.name || '',
+      directorId: director?.id?.toString() || null,
       runtime: movie.runtime || '',
       genre: genres,
       budget: movie.budget ? `$${(movie.budget / 1000000).toFixed(1)}M` : '',
@@ -407,48 +408,127 @@ export const getPersonDetails = async (personId: string) => {
 
     const person = response.data;
     
-    // Get combined filmography from both movies and TV shows
-    const movieCredits = person.movie_credits?.cast?.slice(0, 10).map((movie: any) => ({
-      id: movie.id.toString(),
-      title: movie.title,
-      poster: getImageUrl(movie.poster_path, IMAGE_SIZES.poster.small),
-      year: movie.release_date ? new Date(movie.release_date).getFullYear() : 'Unknown',
-      role: movie.character || 'Actor',
-      mediaType: 'movie',
-    })) || [];
+    // Determine what type of filmography to show based on known_for_department
+    const knownForDepartment = person.known_for_department;
+    
+    let combinedFilmography = [];
+    
+    if (knownForDepartment === 'Directing') {
+      // For directors, show only directing credits
+      const movieDirectingCredits = person.movie_credits?.crew?.filter((movie: any) => 
+        movie.job === 'Director'
+      ).map((movie: any) => ({
+        id: movie.id.toString(),
+        title: movie.title,
+        poster: getImageUrl(movie.poster_path, IMAGE_SIZES.poster.small),
+        year: movie.release_date ? new Date(movie.release_date).getFullYear() : 'Unknown',
+        role: 'Director',
+        mediaType: 'movie',
+        popularity: movie.popularity || 0,
+      })) || [];
 
-    const tvCredits = person.tv_credits?.cast?.slice(0, 10).map((show: any) => ({
-      id: show.id.toString(),
-      title: show.name,
-      poster: getImageUrl(show.poster_path, IMAGE_SIZES.poster.small),
-      year: show.first_air_date ? new Date(show.first_air_date).getFullYear() : 'Unknown',
-      role: show.character || 'Actor',
-      mediaType: 'tv',
-    })) || [];
+      const tvDirectingCredits = person.tv_credits?.crew?.filter((show: any) => 
+        show.job === 'Director'
+      ).map((show: any) => ({
+        id: show.id.toString(),
+        title: show.name,
+        poster: getImageUrl(show.poster_path, IMAGE_SIZES.poster.small),
+        year: show.first_air_date ? new Date(show.first_air_date).getFullYear() : 'Unknown',
+        role: 'Director',
+        mediaType: 'tv',
+        popularity: show.popularity || 0,
+      })) || [];
 
-    // Get crew credits (directing, producing, writing)
-    const movieCrewCredits = person.movie_credits?.crew?.slice(0, 5).map((movie: any) => ({
-      id: movie.id.toString(),
-      title: movie.title,
-      poster: getImageUrl(movie.poster_path, IMAGE_SIZES.poster.small),
-      year: movie.release_date ? new Date(movie.release_date).getFullYear() : 'Unknown',
-      role: movie.job || 'Crew',
-      mediaType: 'movie',
-    })) || [];
+      combinedFilmography = [...movieDirectingCredits, ...tvDirectingCredits]
+        .sort((a, b) => (b.popularity || 0) - (a.popularity || 0))
+        .slice(0, 15);
+        
+    } else if (knownForDepartment === 'Acting') {
+      // For actors, show only acting credits (filter out "Self" appearances)
+      const movieActingCredits = person.movie_credits?.cast?.filter((movie: any) => 
+        movie.character && movie.character.toLowerCase() !== 'self'
+      ).map((movie: any) => ({
+        id: movie.id.toString(),
+        title: movie.title,
+        poster: getImageUrl(movie.poster_path, IMAGE_SIZES.poster.small),
+        year: movie.release_date ? new Date(movie.release_date).getFullYear() : 'Unknown',
+        role: movie.character || 'Actor',
+        mediaType: 'movie',
+        popularity: movie.popularity || 0,
+      })) || [];
 
-    const tvCrewCredits = person.tv_credits?.crew?.slice(0, 5).map((show: any) => ({
-      id: show.id.toString(),
-      title: show.name,
-      poster: getImageUrl(show.poster_path, IMAGE_SIZES.poster.small),
-      year: show.first_air_date ? new Date(show.first_air_date).getFullYear() : 'Unknown',
-      role: show.job || 'Crew',
-      mediaType: 'tv',
-    })) || [];
+      const tvActingCredits = person.tv_credits?.cast?.filter((show: any) => 
+        show.character && show.character.toLowerCase() !== 'self'
+      ).map((show: any) => ({
+        id: show.id.toString(),
+        title: show.name,
+        poster: getImageUrl(show.poster_path, IMAGE_SIZES.poster.small),
+        year: show.first_air_date ? new Date(show.first_air_date).getFullYear() : 'Unknown',
+        role: show.character || 'Actor',
+        mediaType: 'tv',
+        popularity: show.popularity || 0,
+      })) || [];
 
-    // Combine and sort by year (most recent first)
-    const combinedFilmography = [...movieCredits, ...tvCredits]
-      .sort((a, b) => (b.year === 'Unknown' ? -1 : a.year === 'Unknown' ? 1 : b.year - a.year))
-      .slice(0, 15);
+      combinedFilmography = [...movieActingCredits, ...tvActingCredits]
+        .sort((a, b) => (b.popularity || 0) - (a.popularity || 0))
+        .slice(0, 15);
+        
+    } else if (knownForDepartment === 'Writing') {
+      // For writers, show only writing credits
+      const movieWritingCredits = person.movie_credits?.crew?.filter((movie: any) => 
+        movie.job === 'Writer' || movie.job === 'Screenplay' || movie.job === 'Story' || movie.job === 'Novel'
+      ).map((movie: any) => ({
+        id: movie.id.toString(),
+        title: movie.title,
+        poster: getImageUrl(movie.poster_path, IMAGE_SIZES.poster.small),
+        year: movie.release_date ? new Date(movie.release_date).getFullYear() : 'Unknown',
+        role: movie.job || 'Writer',
+        mediaType: 'movie',
+        popularity: movie.popularity || 0,
+      })) || [];
+
+      const tvWritingCredits = person.tv_credits?.crew?.filter((show: any) => 
+        show.job === 'Writer' || show.job === 'Screenplay' || show.job === 'Story' || show.job === 'Novel'
+      ).map((show: any) => ({
+        id: show.id.toString(),
+        title: show.name,
+        poster: getImageUrl(show.poster_path, IMAGE_SIZES.poster.small),
+        year: show.first_air_date ? new Date(show.first_air_date).getFullYear() : 'Unknown',
+        role: show.job || 'Writer',
+        mediaType: 'tv',
+        popularity: show.popularity || 0,
+      })) || [];
+
+      combinedFilmography = [...movieWritingCredits, ...tvWritingCredits]
+        .sort((a, b) => (b.popularity || 0) - (a.popularity || 0))
+        .slice(0, 15);
+        
+    } else {
+      // For other departments (Production, etc.), show relevant crew credits
+      const movieCrewCredits = person.movie_credits?.crew?.map((movie: any) => ({
+        id: movie.id.toString(),
+        title: movie.title,
+        poster: getImageUrl(movie.poster_path, IMAGE_SIZES.poster.small),
+        year: movie.release_date ? new Date(movie.release_date).getFullYear() : 'Unknown',
+        role: movie.job || 'Crew',
+        mediaType: 'movie',
+        popularity: movie.popularity || 0,
+      })) || [];
+
+      const tvCrewCredits = person.tv_credits?.crew?.map((show: any) => ({
+        id: show.id.toString(),
+        title: show.name,
+        poster: getImageUrl(show.poster_path, IMAGE_SIZES.poster.small),
+        year: show.first_air_date ? new Date(show.first_air_date).getFullYear() : 'Unknown',
+        role: show.job || 'Crew',
+        mediaType: 'tv',
+        popularity: show.popularity || 0,
+      })) || [];
+
+      combinedFilmography = [...movieCrewCredits, ...tvCrewCredits]
+        .sort((a, b) => (b.popularity || 0) - (a.popularity || 0))
+        .slice(0, 15);
+    }
 
     // Get images
     const images = person.images?.profiles?.slice(0, 10).map((image: any) => ({
@@ -492,7 +572,7 @@ export const getPersonDetails = async (personId: string) => {
       knownForDepartments: person.known_for_department ? [person.known_for_department] : [],
       socialLinks,
       filmography: combinedFilmography,
-      crewCredits: [...movieCrewCredits, ...tvCrewCredits].slice(0, 10),
+      crewCredits: [], // Crew credits are now handled in filmography based on department
       images,
       videos,
       careerStats: {
@@ -747,15 +827,8 @@ export const getSearchSuggestions = async (query: string) => {
     console.log('TMDB API: Getting search suggestions for:', query);
     
     // Get suggestions from multiple endpoints
-    const [moviesResponse, tvResponse, peopleResponse] = await Promise.all([
+    const [moviesResponse, peopleResponse] = await Promise.all([
       tmdbApi.get('/search/movie', {
-        params: {
-          query,
-          page: 1,
-          include_adult: false,
-        },
-      }),
-      tmdbApi.get('/search/tv', {
         params: {
           query,
           page: 1,
@@ -780,13 +853,7 @@ export const getSearchSuggestions = async (query: string) => {
       poster: getImageUrl(movie.poster_path, IMAGE_SIZES.poster.small),
     }));
 
-    const tvSuggestions = tvResponse.data.results.slice(0, 2).map((show: any) => ({
-      id: `tv_${show.id}`,
-      title: show.name,
-      type: 'TV Show',
-      year: new Date(show.first_air_date).getFullYear(),
-      poster: getImageUrl(show.poster_path, IMAGE_SIZES.poster.small),
-    }));
+
 
     const peopleSuggestions = peopleResponse.data.results.slice(0, 2).map((person: any) => ({
       id: `person_${person.id}`,
@@ -797,7 +864,7 @@ export const getSearchSuggestions = async (query: string) => {
     }));
 
     // Combine all suggestions and sort by relevance
-    const allSuggestions = [...movieSuggestions, ...tvSuggestions, ...peopleSuggestions];
+    const allSuggestions = [...movieSuggestions, ...peopleSuggestions];
     
     // Sort by how well the title matches the query (case-insensitive)
     const sortedSuggestions = allSuggestions.sort((a, b) => {
@@ -823,8 +890,8 @@ export const getSearchSuggestions = async (query: string) => {
       if (aContains && !bContains) return -1;
       if (!aContains && bContains) return 1;
       
-      // If both have same match level, prioritize movies, then TV shows, then people
-      const typePriority = { 'Movie': 3, 'TV Show': 2, 'Person': 1 };
+      // If both have same match level, prioritize movies, then people
+      const typePriority = { 'Movie': 2, 'Person': 1 };
       const aPriority = typePriority[a.type as keyof typeof typePriority] || 0;
       const bPriority = typePriority[b.type as keyof typeof typePriority] || 0;
       
@@ -919,7 +986,7 @@ export const discoverMovies = async (filters: DiscoverFilters = {}) => {
 
     // Get director information for each movie
     const moviesWithDirectors = await Promise.all(
-      response.data.results.slice(0, 10).map(async (movie: any) => {
+      response.data.results.slice(0, 18).map(async (movie: any) => {
         try {
           const detailsResponse = await tmdbApi.get(`/movie/${movie.id}`, {
             params: {

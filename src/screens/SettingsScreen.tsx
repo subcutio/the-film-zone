@@ -217,6 +217,17 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onOpenEd
           )}
         </View>
 
+        {/* Developer Tools */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>DEVELOPER TOOLS</Text>
+          {renderSettingItem(
+            'trash-outline',
+            'Firebase Cleanup',
+            'Remove followers/following data from database',
+            () => navigation.navigate('FirebaseCleanup' as never)
+          )}
+        </View>
+
         {/* Legal */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>LEGAL</Text>

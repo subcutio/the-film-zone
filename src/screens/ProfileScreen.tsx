@@ -17,7 +17,7 @@ import { useLibrary, Review, Movie as LibraryMovie } from '../context/LibraryCon
 import { ProfilePictureEditor } from '../components/ProfilePictureEditor';
 import { useProfile } from '../context/ProfileContext';
 import { useUserProfile } from '../context/UserProfileContext';
-import { useFollow } from '../context/FollowContext';
+
 import { Movie } from '../types';
 import { getTopRatedMovies } from '../services/tmdbApi';
 import { useNavigation } from '@react-navigation/native';
@@ -41,7 +41,7 @@ interface ProfileScreenProps {
 
   onOpenRatingDistribution?: () => void;
   onOpenWatchStats?: () => void;
-  onOpenFollowersFollowing?: (tab: 'followers' | 'following') => void;
+
   onOpenSettings?: () => void;
   onBack?: () => void;
   showBackButton?: boolean;
@@ -60,7 +60,7 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   onOpenRatingDistribution,
   onOpenWatchStats,
-  onOpenFollowersFollowing,
+
   onOpenSettings,
   onBack,
   showBackButton = false,
@@ -71,10 +71,10 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [showProfilePictureEditor, setShowProfilePictureEditor] = useState(false);
     const { profilePictureUri, setProfilePictureUri } = useProfile();
   const { userProfile } = useUserProfile();
-  const { followUser, unfollowUser, isFollowing, followingCount, followersCount, getOtherUserFollowersCount, otherUsersFollowers } = useFollow();
+
   
   const navigation = useNavigation();
-  const { library, reviews, getUserLibrary, addReview } = useLibrary();
+  const { library, getUserLibrary } = useLibrary();
   
 
   
@@ -111,7 +111,7 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
   }, []);
 
   // State for other user's library data
-  const [otherUserLibrary, setOtherUserLibrary] = useState<{ watchedMovies: LibraryMovie[], savedMovies: LibraryMovie[], reviews: Review[] } | null>(null);
+  const [otherUserLibrary, setOtherUserLibrary] = useState<{ watchedMovies: LibraryMovie[], savedMovies: LibraryMovie[] } | null>(null);
   const [otherUserLoading, setOtherUserLoading] = useState(false);
   
   // State for complete user data when viewing another user's profile
@@ -127,16 +127,7 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
   // Use complete user data when viewing another user's profile
   const displayUser = viewingOwnProfile ? userProfile : (completeUserData || selectedUser || userProfile);
   
-  // Debug follower counts
-  if (selectedUser) {
-    const userId = getUserDatabaseId(displayUser);
-    console.log('🔍 Follower Count Debug:', {
-      userId,
-      otherUsersFollowers: otherUsersFollowers[userId || ''],
-      displayUserFollowersCount: displayUser.followersCount,
-      finalCount: otherUsersFollowers[userId || ''] || displayUser.followersCount || 0
-    });
-  }
+
   
   // Handle loading state
   if (!displayUser) {
@@ -170,7 +161,7 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
             setOtherUserLibrary(userLibrary);
           } catch (error) {
             console.error('Error fetching other user data:', error);
-            setOtherUserLibrary({ watchedMovies: [], savedMovies: [], reviews: [] });
+            setOtherUserLibrary({ watchedMovies: [], savedMovies: [] });
           } finally {
             setOtherUserLoading(false);
             setCompleteUserLoading(false);
@@ -229,10 +220,7 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
         return dateB - dateA;
       });
 
-    // Get reviews - show reviews for current user or when viewing own profile
-  const reviewsToShow = (selectedUser && !viewingOwnProfile)
-    ? (otherUserLibrary?.reviews || [])
-    : reviews;
+  
 
 
 
@@ -262,12 +250,6 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
       movie,
       date: movie.dateAdded,
       action: 'saved'
-    })),
-    ...reviewsToShow.slice(0, 3).map(review => ({
-      type: 'review' as const,
-      review,
-      date: review.dateAdded,
-      action: 'reviewed'
     }))
   ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
    .slice(0, 8);
@@ -275,7 +257,7 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
   // Calculate stats - show stats for current user or when viewing own profile
   const totalWatched = (selectedUser && !isViewingOwnProfile) ? 0 : watchedMovies?.length || 0;
   const totalSaved = (selectedUser && !isViewingOwnProfile) ? 0 : savedMovies?.length || 0;
-  const totalReviews = reviewsToShow?.length || 0;
+  const totalReviews = 0;
   const averageRating = (selectedUser && !isViewingOwnProfile) ? 0 : ((watchedMovies?.length || 0) > 0 
     ? watchedMovies.reduce((sum, movie) => {
         const ratingValue = movie.rating === 'loved' ? 3 : movie.rating === 'liked' ? 2 : 1;
@@ -317,13 +299,7 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
     .slice(0, 3);
 
   // Get recently reviewed movies - only for current user
-  const recentlyReviewedMovies = (selectedUser && !viewingOwnProfile) ? [] : (reviewsToShow
-    ?.slice(0, 5)
-    .map(review => {
-      const movie = watchedMovies?.find(m => m.id === review.movieId);
-      return movie;
-    })
-    .filter(Boolean) || []);
+  const recentlyReviewedMovies: any[] = [];
 
   // Calculate interesting stats - only for current user
   const calculateInterestingStats = () => {
@@ -1160,59 +1136,16 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </View>
                           <Text style={styles.username}>@{displayUser.username.replace(/^@/, '')}</Text>
           
-          {/* Follow Button and Stats */}
+          {/* Edit Profile Button */}
           <View style={styles.followStatsRow}>
-            {!selectedUser || (selectedUser && userProfile && selectedUser.username === userProfile.username) ? (
-              <TouchableOpacity 
-                style={styles.followButton}
-                onPress={() => {
-                  (navigation as any).navigate('EditProfile');
-                }}
-              >
-                <Text style={styles.followButtonText}>EDIT PROFILE</Text>
-              </TouchableOpacity>
-            ) : (
-              <TouchableOpacity 
-                style={[
-                  styles.followButton,
-                  isFollowing(selectedUser.id) && styles.followingButton
-                ]}
-                onPress={() => {
-                  if (isFollowing(selectedUser.id)) {
-                    unfollowUser(selectedUser.id, selectedUser.username);
-                  } else {
-                    followUser(selectedUser.id, selectedUser.username);
-                  }
-                }}
-              >
-                <Text style={[
-                  styles.followButtonText,
-                  isFollowing(selectedUser.id) && styles.followingButtonText
-                ]}>
-                  {isFollowing(selectedUser.id) ? 'FOLLOWING' : 'FOLLOW'}
-                </Text>
-              </TouchableOpacity>
-            )}
-            <View style={styles.statsContainer}>
-              <TouchableOpacity 
-                style={styles.statItem}
-                onPress={() => onOpenFollowersFollowing?.('followers')}
-              >
-                <Text style={styles.statNumber}>
-                  {viewingOwnProfile ? followersCount : (otherUsersFollowers[getUserDatabaseId(displayUser) || ''] !== undefined ? otherUsersFollowers[getUserDatabaseId(displayUser) || ''] : (displayUser.followersCount || 0))}
-                </Text>
-                <Text style={styles.statLabel}>Followers</Text>
-              </TouchableOpacity>
-              <TouchableOpacity 
-                style={styles.statItem}
-                onPress={() => onOpenFollowersFollowing?.('following')}
-              >
-                <Text style={styles.statNumber}>
-                  {viewingOwnProfile ? followingCount : (displayUser.followingCount || 0)}
-                </Text>
-                <Text style={styles.statLabel}>Following</Text>
-              </TouchableOpacity>
-            </View>
+            <TouchableOpacity 
+              style={styles.followButton}
+              onPress={() => {
+                (navigation as any).navigate('EditProfile');
+              }}
+            >
+              <Text style={styles.followButtonText}>EDIT PROFILE</Text>
+            </TouchableOpacity>
           </View>
           
           {displayUser.bio ? (
@@ -1261,7 +1194,7 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
           
 
           {/* Activity Sections - Only show if there's content */}
-          {watchedMovies.length > 0 || savedMovies.length > 0 || reviewsToShow.length > 0 ? (
+          {watchedMovies.length > 0 || savedMovies.length > 0 ? (
             <>
               {/* Recent Watches Section */}
               {watchedMovies.length > 0 && (
@@ -1448,64 +1381,7 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 </View>
               )}
 
-              {/* Recent Reviews Section */}
 
-              {reviewsToShow.length > 0 && (
-                <View style={styles.activitySection}>
-                  <View style={styles.sectionHeader}>
-                    <Text style={styles.sectionTitle}>RECENT REVIEWS</Text>
-                    {reviewsToShow.length > 4 && (
-                      <TouchableOpacity 
-                        onPress={() => {
-                          (navigation as any).navigate('ProfileLibrary', { 
-                            initialTab: 'Reviews',
-                            targetUser: selectedUser || userProfile
-                          });
-                        }}
-                        style={styles.seeAllButton}
-                      >
-                        <Text style={styles.seeAllText}>See all</Text>
-                      </TouchableOpacity>
-                    )}
-                  </View>
-                  <View style={styles.reviewsContainer}>
-                    {reviewsToShow.slice(0, 4).map((review, index) => {
-                      // Use review data directly instead of trying to find movie in library
-                      
-                      const formatReviewDate = (dateString: string) => {
-                        const date = new Date(dateString);
-                        const month = (date.getMonth() + 1).toString().padStart(2, '0');
-                        const day = date.getDate().toString().padStart(2, '0');
-                        const year = date.getFullYear().toString().slice(-2);
-                        return `${month}/${day}/${year}`;
-                      };
-                      
-                                              return (
-                          <View key={review.id} style={styles.reviewItem}>
-                            <View style={styles.reviewHeader}>
-                              <Image
-                                source={{ uri: review.moviePoster }}
-                                style={styles.reviewPoster}
-                                resizeMode="cover"
-                              />
-                              <View style={styles.reviewInfo}>
-                                <Text style={styles.reviewMovieTitle}>{review.movieTitle} <Text style={styles.reviewMovieYear}>({review.movieYear || 'Unknown'})</Text></Text>
-                                <Text style={styles.reviewMovieDirector}>Dir. {review.movieDirector || 'Unknown'}</Text>
-                                <Text style={styles.reviewDate}>{formatReviewDate(review.dateAdded)}</Text>
-                              </View>
-                            </View>
-                          {review.reviewText && (
-                            <Text style={styles.reviewText} numberOfLines={3}>
-                              {review.reviewText}
-                            </Text>
-                          )}
-                          {index < Math.min(reviewsToShow.length, 4) - 1 && <View style={styles.reviewDivider} />}
-                        </View>
-                      );
-                    })}
-                  </View>
-                </View>
-              )}
             </>
           ) : null}
 
@@ -1949,26 +1825,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '400',
   },
-  reviewsContainer: {
-    marginTop: 12,
-    width: '100%',
-  },
-  reviewsCard: {
-    backgroundColor: '#111',
-    borderRadius: 8,
-    padding: 16,
-    borderWidth: 0.5,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-  },
-  reviewCard: {
-    backgroundColor: '#111',
-    borderRadius: 0,
-    padding: 0,
-    marginBottom: 0,
-    borderWidth: 0,
-    borderColor: 'transparent',
-    width: '100%',
-  },
+
 
 
 
@@ -2569,49 +2426,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#333',
   },
-  reviewInfo: {
-    flex: 1,
-    justifyContent: 'flex-start',
-    paddingLeft: 16,
-    paddingTop: 4,
-  },
-  reviewMovieTitle: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-    marginBottom: 3,
-    fontFamily: 'monospace',
-  },
-  reviewMovieYear: {
-    color: '#888',
-    fontWeight: 'normal',
-  },
-  reviewMovieDirector: {
-    color: '#888',
-    fontSize: 14,
-    marginBottom: 3,
-    fontFamily: 'monospace',
-  },
-  reviewDate: {
-    color: '#666',
-    fontSize: 13,
-    fontFamily: 'monospace',
-  },
-  reviewText: {
-    color: '#ccc',
-    fontSize: 14,
-    lineHeight: 19,
-    fontFamily: 'monospace',
-    fontStyle: 'italic',
-    marginTop: 8,
-    paddingRight: 16,
-  },
-  reviewDivider: {
-    height: 1,
-    backgroundColor: '#222',
-    marginTop: 16,
-    marginHorizontal: 16,
-  },
+
   emptyStateContainer: {
     alignItems: 'center',
     justifyContent: 'center',

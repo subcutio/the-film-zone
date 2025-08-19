@@ -89,10 +89,10 @@ interface PersonDetailsScreenProps {
   };
   onBack?: () => void;
   onPressMovie?: (movieId: string) => void;
-  onPressTVShow?: (tvShowId: string) => void;
+
 }
 
-const PersonDetailsScreen: React.FC<PersonDetailsScreenProps> = ({ route, onBack, onPressMovie, onPressTVShow }) => {
+const PersonDetailsScreen: React.FC<PersonDetailsScreenProps> = ({ route, onBack, onPressMovie }) => {
   const { personId } = route.params;
   const navigation = useNavigation();
   const [person, setPerson] = useState<any>(null);
@@ -169,16 +169,17 @@ const PersonDetailsScreen: React.FC<PersonDetailsScreenProps> = ({ route, onBack
   };
 
   const handleMoviePress = (movieId: string) => {
+    console.log('PersonDetailsScreen: handleMoviePress called with movieId:', movieId);
+    console.log('PersonDetailsScreen: onPressMovie exists:', !!onPressMovie);
     if (onPressMovie) {
+      console.log('PersonDetailsScreen: Calling onPressMovie with movieId:', movieId);
       onPressMovie(movieId);
+    } else {
+      console.log('PersonDetailsScreen: onPressMovie is not available');
     }
   };
 
-  const handleTVShowPress = (tvShowId: string) => {
-    if (onPressTVShow) {
-      onPressTVShow(tvShowId);
-    }
-  };
+
 
   const handleSocialPress = (platform: string) => {
     const url = person.socialLinks[platform as keyof typeof person.socialLinks];
@@ -249,26 +250,50 @@ const PersonDetailsScreen: React.FC<PersonDetailsScreenProps> = ({ route, onBack
           <View style={styles.heroContent}>
             <Text style={styles.personName}>{person.name}</Text>
             <Text style={styles.personDepartment}>{person.knownForDepartments?.map((dep: string) => dep === 'Acting' ? 'Actor' : dep).join(', ')}</Text>
-            {/* Social Media Icons Row */}
-            <View style={styles.heroSocialRow}>
-              {person.socialLinks?.instagram && (
-                <TouchableOpacity style={styles.heroSocialButton} onPress={() => handleSocialPress('instagram')}>
-                  <Ionicons name="logo-instagram" size={22} color="#fff" />
-                </TouchableOpacity>
-              )}
-              {person.socialLinks?.twitter && (
-                <TouchableOpacity style={styles.heroSocialButton} onPress={() => handleSocialPress('twitter')}>
-                  <Ionicons name="logo-twitter" size={22} color="#fff" />
-                </TouchableOpacity>
-              )}
-              {person.socialLinks?.facebook && (
-                <TouchableOpacity style={styles.heroSocialButton} onPress={() => handleSocialPress('facebook')}>
-                  <Ionicons name="logo-facebook" size={22} color="#fff" />
-                </TouchableOpacity>
-              )}
-            </View>
+            {/* Career Statistics Hero Stats */}
+            {person.careerStats && (
+              <View style={styles.heroStats}>
+                <View style={styles.statItem}>
+                  <Text style={styles.statLabel}>Movies</Text>
+                  <Text style={styles.statValue}>{person.careerStats.totalMovies}</Text>
+                </View>
+                <View style={styles.statDivider} />
+                <View style={styles.statItem}>
+                  <Text style={styles.statLabel}>Credits</Text>
+                  <Text style={styles.statValue}>{person.careerStats.totalCrewCredits}</Text>
+                </View>
+                <View style={styles.statDivider} />
+                <View style={styles.statItem}>
+                  <Text style={styles.statLabel}>Projects</Text>
+                  <Text style={styles.statValue}>{person.careerStats.totalProjects}</Text>
+                </View>
+              </View>
+            )}
+
           </View>
         </View>
+        {/* Biography Section */}
+        {person.biography && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Biography</Text>
+            <Text style={styles.biographyText}>
+              {biographyExpanded ? person.biography : getTruncatedBiography(person.biography)}
+              {!biographyExpanded && person.biography.length > 350 && (
+                <Text style={styles.readMoreText} onPress={toggleBiography}>
+                  see more
+                </Text>
+              )}
+              {biographyExpanded && person.biography.length > 350 && (
+                <Text style={styles.readMoreText} onPress={toggleBiography}>
+                  {' '}...see less
+                </Text>
+              )}
+            </Text>
+          </View>
+        )}
+
+
+
         {/* Personal Details Section */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Personal Details</Text>
@@ -319,53 +344,6 @@ const PersonDetailsScreen: React.FC<PersonDetailsScreenProps> = ({ route, onBack
             )}
           </View>
         </View>
-        {/* Biography Section */}
-        {person.biography && (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Biography</Text>
-            <Text style={styles.biographyText}>
-              {biographyExpanded ? person.biography : getTruncatedBiography(person.biography)}
-              {!biographyExpanded && person.biography.length > 350 && (
-                <Text style={styles.readMoreText} onPress={toggleBiography}>
-                  see more
-                </Text>
-              )}
-              {biographyExpanded && person.biography.length > 350 && (
-                <Text style={styles.readMoreText} onPress={toggleBiography}>
-                  {' '}...see less
-                </Text>
-              )}
-            </Text>
-          </View>
-        )}
-
-        {/* Career Statistics Section */}
-        {person.careerStats && (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Career Statistics</Text>
-            <View style={styles.statsBar}>
-              <View style={styles.statBlock}>
-                <Text style={styles.statNumber}>{person.careerStats.totalMovies}</Text>
-                <Text style={styles.statText}>Movies</Text>
-              </View>
-              <View style={styles.statsDivider} />
-              <View style={styles.statBlock}>
-                <Text style={styles.statNumber}>{person.careerStats.totalTVShows}</Text>
-                <Text style={styles.statText}>TV Shows</Text>
-              </View>
-              <View style={styles.statsDivider} />
-              <View style={styles.statBlock}>
-                <Text style={styles.statNumber}>{person.careerStats.totalCrewCredits}</Text>
-                <Text style={styles.statText}>Crew Credits</Text>
-              </View>
-              <View style={styles.statsDivider} />
-              <View style={styles.statBlock}>
-                <Text style={styles.statNumber}>{person.careerStats.totalProjects}</Text>
-                <Text style={styles.statText}>Projects</Text>
-              </View>
-            </View>
-          </View>
-        )}
 
         {/* Videos Section */}
         {person.videos && person.videos.length > 0 && (
@@ -390,11 +368,13 @@ const PersonDetailsScreen: React.FC<PersonDetailsScreenProps> = ({ route, onBack
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Crew Credits</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filmographyScroll}>
-              {person.crewCredits.map((credit: any) => (
+              {person.crewCredits
+                .filter((credit: any) => credit.mediaType === 'movie')
+                .map((credit: any) => (
                 <TouchableOpacity
                   key={credit.id}
                   style={styles.filmographyCard}
-                  onPress={() => credit.mediaType === 'movie' ? handleMoviePress(credit.id) : handleTVShowPress(credit.id)}
+                  onPress={() => credit.mediaType === 'movie' ? handleMoviePress(credit.id) : null}
                 >
                   <Image source={{ uri: credit.poster }} style={styles.filmographyPoster} />
                   <View style={styles.filmographyInfo}>
@@ -471,14 +451,15 @@ const PersonDetailsScreen: React.FC<PersonDetailsScreenProps> = ({ route, onBack
             <Text style={styles.sectionTitle}>Filmography</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filmographyScroll}>
               {[...person.filmography]
+                .filter((work: any) => work.mediaType === 'movie')
                 .sort((a, b) => (b.popularity || 0) - (a.popularity || 0))
                 .map((work: any, index: number) => (
                   <TouchableOpacity
-                    key={work.id}
+                    key={`${work.id}-${work.role}-${index}`}
                     style={styles.filmographyPosterBlock}
                     onPress={() => work.mediaType === 'movie' 
                       ? handleMoviePress(work.id) 
-                      : handleTVShowPress(work.id)
+                      : null
                     }
                   >
                     <Image source={{ uri: work.poster }} style={styles.filmographyPosterImage} />
@@ -601,15 +582,16 @@ const styles = StyleSheet.create({
   },
   personName: {
     color: '#fff',
-    fontSize: 20,
-    fontWeight: '700',
-    marginBottom: 2,
+    fontSize: 24,
+    fontWeight: 'bold',
+    marginBottom: 4,
+    fontFamily: 'monospace',
   },
   personDepartment: {
-    color: '#aaa',
-    fontSize: 14,
-    fontWeight: '500',
-    marginBottom: 8,
+    color: '#888',
+    fontSize: 16,
+    marginBottom: 16,
+    fontFamily: 'monospace',
   },
   personTagline: {
     color: '#999',
@@ -634,28 +616,31 @@ const styles = StyleSheet.create({
   heroStats: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 8,
+    paddingRight: 8,
   },
   statItem: {
-    flexDirection: 'row',
     alignItems: 'center',
+    flex: 1,
+    flexDirection: 'column',
+    minWidth: 0,
   },
   statLabel: {
-    color: '#aaa',
+    color: '#888',
     fontSize: 12,
-    fontWeight: '500',
-    marginRight: 4,
+    marginBottom: 4,
+    fontFamily: 'monospace',
+    textTransform: 'uppercase',
   },
   statValue: {
     color: '#fff',
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '600',
-    marginRight: 12,
+    fontFamily: 'monospace',
   },
   statDivider: {
     width: 1,
-    height: 18,
-    backgroundColor: '#333',
+    height: 30,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
     marginHorizontal: 8,
   },
   statsRow: {
@@ -828,10 +813,10 @@ const styles = StyleSheet.create({
     minWidth: '22%',
     flexDirection: 'column',
     alignItems: 'center',
-    backgroundColor: '#222',
+    backgroundColor: '#000',
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: '#444',
+    borderColor: '#333',
     paddingVertical: 12,
     paddingHorizontal: 8,
     justifyContent: 'center',

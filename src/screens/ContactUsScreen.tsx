@@ -47,7 +47,7 @@ export const ContactUsScreen: React.FC<ContactUsScreenProps> = ({ onBack }) => {
   const handleEmailContact = () => {
     Alert.alert(
       'Email Support',
-      'Send us an email at: support@movievault.app',
+      'Send us an email at: hello@thefilmzone.com',
       [
         { text: 'Copy Email', onPress: () => console.log('Copy email to clipboard') },
         { text: 'Cancel', style: 'cancel' }
@@ -87,7 +87,7 @@ export const ContactUsScreen: React.FC<ContactUsScreenProps> = ({ onBack }) => {
             </View>
             <View style={styles.contactInfo}>
               <Text style={styles.contactTitle}>Email Support</Text>
-              <Text style={styles.contactSubtitle}>support@movievault.app</Text>
+              <Text style={styles.contactSubtitle}>hello@thefilmzone.com</Text>
             </View>
             <Ionicons name="chevron-forward" size={20} color="#666" />
           </TouchableOpacity>

@@ -15,17 +15,18 @@ import { DataManagementScreen } from './src/screens/DataManagementScreen';
 import ProfileLibraryScreen from './src/screens/ProfileLibraryScreen';
 import { EditProfileScreen } from './src/screens/EditProfileScreen';
 import UserDeletionScreen from './src/screens/UserDeletionScreen';
-import MyReviewsScreen from './src/screens/MyReviewsScreen';
+
+import FirebaseCleanupScreen from './src/screens/FirebaseCleanupScreen';
 import AuthScreen from './src/screens/AuthScreen';
 import OnboardingScreen from './src/screens/OnboardingScreen';
 
 import { LibraryProvider } from './src/context/LibraryContext';
 import { ProfileProvider } from './src/context/ProfileContext';
 import { UserProfileProvider } from './src/context/UserProfileContext';
-import { FollowProvider } from './src/context/FollowContext';
+
 import { UsersProvider } from './src/context/UsersContext';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
-import { ReviewsProvider } from './src/context/ReviewsContext';
+
 
 import { ActivityIndicator, View, StyleSheet } from 'react-native';
 
@@ -52,7 +53,7 @@ type RootStackParamList = {
   Terms: undefined;
   DataManagement: undefined;
   UserDeletion: undefined;
-  MyReviews: undefined;
+  FirebaseCleanup: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList & { Settings: undefined }>();
@@ -136,7 +137,8 @@ function AppContent() {
             <Stack.Screen name="ProfileLibrary" component={ProfileLibraryScreen} />
             <Stack.Screen name="EditProfile" component={EditProfileScreen} />
             <Stack.Screen name="UserDeletion" component={UserDeletionScreen} />
-            <Stack.Screen name="MyReviews" component={MyReviewsScreen} />
+
+            <Stack.Screen name="FirebaseCleanup" component={FirebaseCleanupScreen} />
           </>
         ) : (
           // User is not authenticated OR hasn't completed onboarding - show onboarding/auth
@@ -158,13 +160,9 @@ export default function App() {
         <UserProfileProvider>
           <ProfileProvider>
             <LibraryProvider>
-              <ReviewsProvider>
-                <FollowProvider>
-                  <UsersProvider>
-                    <AppContent />
-                  </UsersProvider>
-                </FollowProvider>
-              </ReviewsProvider>
+              <UsersProvider>
+                <AppContent />
+              </UsersProvider>
             </LibraryProvider>
           </ProfileProvider>
         </UserProfileProvider>

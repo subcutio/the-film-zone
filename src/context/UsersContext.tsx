@@ -22,7 +22,7 @@ interface User {
   profilePicture?: string;
   watchedMovies: any[];
   savedMovies: any[];
-  reviews: any[];
+
   activities: any[];
   followedUsers: string[];
   followers: string[];
@@ -79,7 +79,7 @@ export const UsersProvider: React.FC<UsersProviderProps> = ({ children }) => {
               profilePicture: data.profilePicture || '',
               watchedMovies: data.watchedMovies || [],
               savedMovies: data.savedMovies || [],
-              reviews: data.reviews || [],
+          
               activities: data.activities || [],
               followedUsers: data.followedUsers || [],
               followers: data.followers || [],

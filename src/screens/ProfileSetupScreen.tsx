@@ -15,16 +15,12 @@ import { Ionicons } from '@expo/vector-icons';
 interface ProfileSetupScreenProps {
   onComplete: (profileData: {
     username: string;
-    dateOfBirth: string;
-    location: string;
   }) => void;
   onBack: () => void;
 }
 
 export default function ProfileSetupScreen({ onComplete, onBack }: ProfileSetupScreenProps) {
   const [username, setUsername] = useState('');
-  const [dateOfBirth, setDateOfBirth] = useState('');
-  const [location, setLocation] = useState('');
   const [usernameStatus, setUsernameStatus] = useState<'idle' | 'checking' | 'available' | 'unavailable' | 'invalid' | 'inappropriate'>('idle');
 
   const validateUsername = (input: string) => {
@@ -104,8 +100,6 @@ export default function ProfileSetupScreen({ onComplete, onBack }: ProfileSetupS
 
     onComplete({
       username: username.trim(),
-      dateOfBirth: '',
-      location: '',
     });
   };
 

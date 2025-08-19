@@ -44,11 +44,14 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
             const userData = userDoc.data();
             console.log('AuthContext Debug - User data found, username:', userData.username);
             // Check if user has completed onboarding
-            // Onboarding is complete when user has a username (simplified requirement)
+            // Onboarding is complete when user has username, birthdate, and location
             const hasUsername = userData.username && userData.username.length > 0;
-            console.log('AuthContext Debug - Has completed onboarding:', hasUsername);
+            const hasBirthdate = userData.dateOfBirth && userData.dateOfBirth.length > 0;
+            const hasLocation = userData.location && userData.location.length > 0;
+            const isComplete = hasUsername && hasBirthdate && hasLocation;
+            console.log('AuthContext Debug - Has completed onboarding:', isComplete);
             
-            setHasCompletedOnboarding(hasUsername);
+            setHasCompletedOnboarding(isComplete);
           } else {
             // New user, hasn't completed onboarding
             console.log('AuthContext Debug - New user, no Firestore data yet');
@@ -80,10 +83,13 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         const userData = doc.data();
         console.log('AuthContext Debug - User data from snapshot, username:', userData.username);
         // Check if user has completed onboarding
-        // Onboarding is complete when user has a username (simplified requirement)
+        // Onboarding is complete when user has username, birthdate, and location
         const hasUsername = userData.username && userData.username.length > 0;
+        const hasBirthdate = userData.dateOfBirth && userData.dateOfBirth.length > 0;
+        const hasLocation = userData.location && userData.location.length > 0;
+        const isComplete = hasUsername && hasBirthdate && hasLocation;
         
-        setHasCompletedOnboarding(hasUsername);
+        setHasCompletedOnboarding(isComplete);
       } else {
         console.log('AuthContext Debug - User document does not exist');
         setHasCompletedOnboarding(false);

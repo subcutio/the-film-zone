@@ -3,8 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, Image, TextInput, FlatList, D
 import { Ionicons } from '@expo/vector-icons';
 import { Header } from '../components/Header';
 import { useLibrary } from '../context/LibraryContext';
-import { Movie as LibraryMovie, Review } from '../context/LibraryContext';
-import { Movie } from '../types';
+import { Movie as LibraryMovie } from '../context/LibraryContext';
 import { ENV } from '../config/env';
 import { formatRuntime, runtimeToMinutes } from '../utils/runtimeUtils';
 import { useUserProfile } from '../context/UserProfileContext';
@@ -39,7 +38,7 @@ const GENRE_MAP: { [key: number]: string } = {
 };
 
 interface LibraryScreenProps {
-  onPressMovie?: (movie: Movie) => void;
+  onPressMovie?: (movie: LibraryMovie) => void;
   initialActiveTab?: string;
   onTabChange?: (tab: string) => void;
   onOpenGenres?: () => void;
@@ -75,27 +74,32 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
   onBack,
   showBackButton
 }) => {
+  // All hooks must be called in the same order every time
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState(initialActiveTab);
   const [ratingFilter, setRatingFilter] = useState<'loved' | 'liked' | 'disliked' | null>(null);
-  const { library, removeFromLibrary, addToLibrary, removeDuplicates, loading, reviews, removeReview } = useLibrary();
-  
-
-
-
-  const { userProfile } = useUserProfile();
-  const { profilePictureUri } = useProfile();
   const [selectedSaved, setSelectedSaved] = useState<LibraryMovie | null>(null);
   const [savedModalVisible, setSavedModalVisible] = useState(false);
   const [showLevelBanner, setShowLevelBanner] = useState(true);
-  const navigation = useNavigation();
-
-  // Bulk Add functionality
   const [bulkAddModalVisible, setBulkAddModalVisible] = useState(false);
   const [bulkSearchQuery, setBulkSearchQuery] = useState('');
-  const [bulkSearchResults, setBulkSearchResults] = useState<Movie[]>([]);
-  const [selectedMovies, setSelectedMovies] = useState<Movie[]>([]);
+  const [bulkSearchResults, setBulkSearchResults] = useState<LibraryMovie[]>([]);
+  const [selectedMovies, setSelectedMovies] = useState<LibraryMovie[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+  const [shouldRestoreScroll, setShouldRestoreScroll] = useState(false);
+
+  // Context hooks
+  const { library, removeFromLibrary, addToLibrary, removeDuplicates, loading } = useLibrary();
+  const { userProfile } = useUserProfile();
+  const { profilePictureUri } = useProfile();
+  const { allUsers } = useUsers();
+  
+  // Navigation hook
+  const navigation = useNavigation();
+  
+  // Refs
+  const scrollViewRef = useRef<ScrollView>(null);
+  const scrollPositionRef = useRef(0);
 
   // Helper function to convert genre IDs to names
   const getGenreName = (genreId: string): string => {
@@ -105,10 +109,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
   
 
   
-  // --- Scroll restoration logic ---
-  const scrollViewRef = useRef<ScrollView>(null);
-  const scrollPositionRef = useRef(0); // Use ref to persist value between renders
-  const [shouldRestoreScroll, setShouldRestoreScroll] = useState(false);
+
 
   // Save scroll position on scroll
   const handleScroll = (event: any) => {
@@ -149,6 +150,11 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
 
 
 
+  // Helper function to safely check if movie is watched
+  const isMovieWatched = (movie: LibraryMovie): boolean => {
+    return movie.isWatched === true || movie.isWatched === 'true' || movie.isWatched === '1';
+  };
+
   // Filter movies based on search
   const filtered = library.filter((movie) => {
     const matchesSearch = movie.title.toLowerCase().includes(search.toLowerCase()) ||
@@ -157,16 +163,16 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
     
     // Apply tab filtering
     let tabFiltered = false;
-    const isWatched = movie.isWatched ?? false;
+    const isWatched = isMovieWatched(movie);
     switch (activeTab) {
       case 'All':
         tabFiltered = matchesSearch; // Show all movies (saved or watched)
         break;
       case 'Saved':
-        tabFiltered = matchesSearch && !isWatched; // Show only saved movies (not watched)
+        tabFiltered = matchesSearch && !Boolean(isWatched); // Show only saved movies (not watched)
         break;
       case 'Watched':
-        tabFiltered = isWatched && matchesSearch; // Show only watched movies
+        tabFiltered = Boolean(isWatched) && matchesSearch; // Show only watched movies
         break;
       case 'Reviews':
         tabFiltered = false; // Reviews are handled separately
@@ -176,7 +182,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
     }
     
     // Apply rating filter if active and we're on Watched tab
-    if (ratingFilter && activeTab === 'Watched' && isWatched) {
+    if (ratingFilter && activeTab === 'Watched' && Boolean(isWatched)) {
       return tabFiltered && movie.rating === ratingFilter;
     }
     
@@ -191,7 +197,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
 
 
   // Get watched movies for grid, sorted by most recently added
-  const watchedMovies = library.filter((movie) => movie.isWatched)
+  const watchedMovies = library.filter((movie) => Boolean(movie.isWatched))
     .sort((a, b) => new Date(b.dateAdded).getTime() - new Date(a.dateAdded).getTime());
 
   const handleMainTabPress = (tab: string) => {
@@ -244,29 +250,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
     );
   };
 
-  const handleRemoveReview = async (reviewId: string, movieTitle: string) => {
-    Alert.alert(
-      'Remove Review',
-      `Are you sure you want to remove your review for "${movieTitle}"?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { 
-          text: 'Remove', 
-          style: 'destructive', 
-          onPress: async () => {
-            try {
-              // Remove from LibraryContext
-              await removeReview(reviewId);
-              console.log('LibraryScreen - Review removed from LibraryContext');
-            } catch (error) {
-              console.error('LibraryScreen - Error removing review:', error);
-              Alert.alert('Error', 'Failed to remove review');
-            }
-          }
-        }
-      ]
-    );
-  };
+
 
   const handleMoviePress = (movie: LibraryMovie) => {
     if (onPressMovie) {
@@ -285,15 +269,15 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
     }
   };
 
-  const handleReviewMoviePress = (review: Review) => {
+  const handleReviewMoviePress = (review: any) => {
     if (onPressMovie) {
-      const movie: Movie = {
+      const movie: LibraryMovie = {
         id: review.movieId,
         title: review.movieTitle,
         year: parseInt(review.movieYear || '0'),
         poster: review.moviePoster,
-        rating: 0,
-        genre: review.movieGenre ? [review.movieGenre] : [],
+        rating: null,
+        genre: review.movieGenre || '',
         director: '',
         runtime: '',
       };
@@ -322,7 +306,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
       );
       const data = await response.json();
       
-      const movies: Movie[] = data.results?.slice(0, 10).map((movie: any) => ({
+      const movies: LibraryMovie[] = data.results?.slice(0, 10).map((movie: any) => ({
         id: movie.id.toString(),
         title: movie.title,
         poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
@@ -619,7 +603,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
             </View>
             <TouchableOpacity
               style={styles.reviewDeleteButton}
-              onPress={() => handleRemoveReview(item.id, item.movieTitle)}
+              
             >
               <Ionicons name="ellipsis-horizontal" size={16} color="#666" />
             </TouchableOpacity>
@@ -823,8 +807,6 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
   };
 
   const renderLeaderboard = () => {
-    const { allUsers } = useUsers();
-    
     // Create real leaderboard data from actual users
     const leaderboardData = allUsers.map(user => ({
       rank: 0, // Will be calculated below
@@ -1102,7 +1084,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
           </View>
           <View style={styles.statCard}>
             <Ionicons name="create-outline" size={24} color="#fff" />
-            <Text style={styles.statNumber}>{reviews.length}</Text>
+                            <Text style={styles.statNumber}>0</Text>
             <Text style={styles.statLabel}>Reviews</Text>
           </View>
         </View>
@@ -1709,17 +1691,12 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
                     {' '}({library.filter(m => m.isWatched).length})
                   </Text>
                 )}
-                {tab === 'Reviews' && reviews.filter(r => r.text && r.text.trim().length > 0).length > 0 && (
-                  <Text style={[styles.filterTabCount, activeTab === tab && styles.filterTabCountActive]}>
-                    {' '}({reviews.filter(r => r.text && r.text.trim().length > 0).length})
-                  </Text>
-                )}
+
               </Text>
             </TouchableOpacity>
           ))}
         </View>
       </View>
-      
       
 
 
@@ -3330,6 +3307,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     marginTop: 8,
   },
+
   reviewDateRow: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -792,7 +792,24 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
           </View>
           <View style={styles.heroContent}>
             <Text style={styles.movieTitle}>{movie.title}</Text>
-            <Text style={styles.movieYear}>{movie.director || 'N/A'}</Text>
+            {movie.directorId && movie.director ? (
+              <TouchableOpacity 
+                onPress={() => {
+                  console.log('Director button pressed!');
+                  console.log('onPressPerson exists:', !!onPressPerson);
+                  console.log('directorId:', movie.directorId);
+                  console.log('director name:', movie.director);
+                  if (onPressPerson) {
+                    onPressPerson({ id: movie.directorId, name: movie.director });
+                  }
+                }}
+                style={styles.directorButton}
+              >
+                <Text style={styles.movieYear}>{movie.director}</Text>
+              </TouchableOpacity>
+            ) : (
+              <Text style={styles.movieYear}>{movie.director || 'N/A'}</Text>
+            )}
             <View style={styles.heroStats}>
               <View style={styles.statItem}>
                 <Text style={styles.statLabel}>Rating</Text>
@@ -1305,6 +1322,9 @@ const styles = StyleSheet.create({
     fontSize: 16,
     marginBottom: 16,
     fontFamily: 'monospace',
+  },
+  directorButton: {
+    alignSelf: 'flex-start',
   },
   heroStats: {
     flexDirection: 'row',

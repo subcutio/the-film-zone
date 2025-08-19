@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
-import { useLibrary, Movie, Review } from '../context/LibraryContext';
+import { useLibrary, Movie } from '../context/LibraryContext';
 import { useUserProfile } from '../context/UserProfileContext';
 
 interface ProfileLibraryScreenProps {
@@ -32,12 +32,10 @@ const ProfileLibraryScreen: React.FC<ProfileLibraryScreenProps> = ({
   navigation
 }) => {
   const { initialTab, targetUser } = route.params;
-  const { library, reviews, removeFromLibrary, getUserLibrary } = useLibrary();
+  const { library, removeFromLibrary, getUserLibrary } = useLibrary();
   const { userProfile } = useUserProfile();
   
-  // Debug reviews in ProfileLibraryScreen
-  console.log('ProfileLibraryScreen - Reviews loaded:', reviews);
-  console.log('ProfileLibraryScreen - Reviews count:', reviews?.length);
+
   console.log('ProfileLibraryScreen - Target user:', targetUser);
   console.log('ProfileLibraryScreen - Target user UID:', targetUser?.uid);
   console.log('ProfileLibraryScreen - Target user ID:', targetUser?.id);
@@ -55,7 +53,7 @@ const ProfileLibraryScreen: React.FC<ProfileLibraryScreenProps> = ({
           console.log('ProfileLibraryScreen - Target user library loaded:', userLibrary);
         } catch (error) {
           console.error('Error fetching target user library:', error);
-          setTargetUserLibrary({ watchedMovies: [], savedMovies: [], reviews: [] });
+          setTargetUserLibrary({ watchedMovies: [], savedMovies: [] });
         } finally {
           setTargetUserLoading(false);
         }
@@ -66,13 +64,13 @@ const ProfileLibraryScreen: React.FC<ProfileLibraryScreenProps> = ({
   }, [targetUser, getUserLibrary]);
 
 
-  const [activeTab, setActiveTab] = useState<'Watched' | 'Saved' | 'Reviews'>(
-    initialTab as 'Watched' | 'Saved' | 'Reviews'
+  const [activeTab, setActiveTab] = useState<'Watched' | 'Saved'>(
+    initialTab as 'Watched' | 'Saved'
   );
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   
   // State for target user's library data
-  const [targetUserLibrary, setTargetUserLibrary] = useState<{ watchedMovies: any[], savedMovies: any[], reviews: any[] } | null>(null);
+  const [targetUserLibrary, setTargetUserLibrary] = useState<{ watchedMovies: any[], savedMovies: any[] } | null>(null);
   const [targetUserLoading, setTargetUserLoading] = useState(false);
 
 
@@ -100,17 +98,8 @@ const ProfileLibraryScreen: React.FC<ProfileLibraryScreenProps> = ({
       const dateB = b.dateAdded ? new Date(b.dateAdded).getTime() : new Date().getTime();
       return dateB - dateA;
     });
-  const filteredReviews = (isViewingOtherUser && targetUserLibrary ? targetUserLibrary.reviews : reviews)
-    .sort((a, b) => {
-      // Use dateAdded for sorting, fallback to current date if missing
-      const dateA = a.dateAdded ? new Date(a.dateAdded).getTime() : new Date().getTime();
-      const dateB = b.dateAdded ? new Date(b.dateAdded).getTime() : new Date().getTime();
-      return dateB - dateA;
-    });
-
   const filteredWatchedMovies = watchedMovies;
   const filteredSavedMovies = savedMovies;
-  const filteredReviewsList = filteredReviews;
 
   // Debug logging
   console.log('ProfileLibraryScreen - Target user:', targetUser?.username, targetUser?.uid, targetUser?.id);
@@ -119,7 +108,7 @@ const ProfileLibraryScreen: React.FC<ProfileLibraryScreenProps> = ({
   console.log('ProfileLibraryScreen - Target user library:', targetUserLibrary);
   console.log('ProfileLibraryScreen - Watched movies count:', watchedMovies.length);
   console.log('ProfileLibraryScreen - Saved movies count:', savedMovies.length);
-  console.log('ProfileLibraryScreen - Filtered reviews count:', filteredReviews.length);
+
 
   const handleMoviePress = (movie: Movie) => {
     navigation.navigate('MovieDetails', { movieId: movie.id });
@@ -319,47 +308,7 @@ const ProfileLibraryScreen: React.FC<ProfileLibraryScreenProps> = ({
     );
   };
 
-  const renderReviewItem = ({ item, index }: { item: Review; index: number }) => {
-    // Use review data directly instead of trying to find movie in library
-    return (
-      <TouchableOpacity
-        style={styles.reviewItem}
-        onPress={() => {
-          // Create a mock movie object for navigation
-          const mockMovie = {
-            id: item.movieId,
-            title: item.movieTitle,
-            poster: item.moviePoster,
-            year: parseInt(item.movieYear || '0') || 0,
-            director: item.movieDirector || 'Unknown',
-            dateAdded: item.dateAdded,
-            isWatched: true,
-          };
-          handleMoviePress(mockMovie);
-        }}
-      >
-        <View style={styles.reviewPosterContainer}>
-          <Image source={{ uri: item.moviePoster }} style={styles.reviewPoster} resizeMode="cover" />
-        </View>
-        <View style={styles.reviewInfo}>
-          <View style={styles.reviewHeader}>
-            <Text style={styles.reviewMovieTitle} numberOfLines={2}>
-              {item.movieTitle} <Text style={styles.reviewMovieYear}>({item.movieYear || 'Unknown'})</Text>
-            </Text>
-            <Text style={styles.reviewDate}>
-              {formatReviewDate(item.dateAdded)}
-            </Text>
-          </View>
-          <Text style={styles.reviewMovieDirector}>Dir. {item.movieDirector || 'Unknown'}</Text>
-          {item.reviewText && item.reviewText.trim() !== '' && (
-            <Text style={styles.reviewText} numberOfLines={3}>
-              {item.reviewText}
-            </Text>
-          )}
-        </View>
-      </TouchableOpacity>
-    );
-  };
+
 
   const renderContent = () => {
     switch (activeTab) {
@@ -387,30 +336,19 @@ const ProfileLibraryScreen: React.FC<ProfileLibraryScreenProps> = ({
             contentContainerStyle={[styles.listContainer, styles.gridContainer]}
           />
         );
-      case 'Reviews':
-        return (
-          <FlatList
-            key="reviews-list"
-            data={filteredReviewsList}
-            renderItem={renderReviewItem}
-            keyExtractor={(item) => item.id}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.reviewsList}
-          />
-        );
+
       default:
         return null;
     }
   };
 
-  const getTabCount = (tab: 'Watched' | 'Saved' | 'Reviews') => {
+  const getTabCount = (tab: 'Watched' | 'Saved') => {
     switch (tab) {
       case 'Watched':
         return filteredWatchedMovies.length;
       case 'Saved':
         return filteredSavedMovies.length;
-      case 'Reviews':
-        return filteredReviewsList.length;
+
       default:
         return 0;
     }
@@ -434,11 +372,11 @@ const ProfileLibraryScreen: React.FC<ProfileLibraryScreenProps> = ({
       {/* Filter Tabs */}
       <View style={styles.filterTabsContainer}>
         <View style={styles.filterTabs}>
-          {['Watched', 'Saved', 'Reviews'].map(tab => (
+          {['Watched', 'Saved'].map(tab => (
             <TouchableOpacity
               key={tab}
               style={[styles.filterTab, activeTab === tab && styles.filterTabActive]}
-              onPress={() => setActiveTab(tab as 'Watched' | 'Saved' | 'Reviews')}
+              onPress={() => setActiveTab(tab as 'Watched' | 'Saved')}
             >
               <Text style={[styles.filterTabText, activeTab === tab && styles.filterTabTextActive]}>
                 {tab}
@@ -452,11 +390,7 @@ const ProfileLibraryScreen: React.FC<ProfileLibraryScreenProps> = ({
                     {' '}({savedMovies.length})
                   </Text>
                 )}
-                {tab === 'Reviews' && filteredReviews.length > 0 && (
-                  <Text style={[styles.filterTabCount, activeTab === tab && styles.filterTabCountActive]}>
-                    {' '}({filteredReviews.length})
-                  </Text>
-                )}
+
               </Text>
             </TouchableOpacity>
           ))}
@@ -643,70 +577,7 @@ const styles = StyleSheet.create({
     fontFamily: 'monospace',
     marginTop: 2,
   },
-  reviewsList: {
-    padding: 16,
-    paddingTop: 8,
-  },
-  reviewItem: {
-    flexDirection: 'row',
-    paddingVertical: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#222',
-  },
-  reviewPosterContainer: {
-    width: 80,
-    height: 120,
-    borderRadius: 8,
-    marginRight: 16,
-    borderWidth: 2,
-    borderColor: '#333',
-    overflow: 'hidden',
-  },
-  reviewPoster: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 8,
-  },
-  reviewInfo: {
-    flex: 1,
-    justifyContent: 'center',
-  },
-  reviewMovieTitle: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-    fontFamily: 'monospace',
-    marginBottom: 4,
-  },
-  reviewMovieYear: {
-    color: '#888',
-    fontWeight: 'normal',
-  },
-  reviewMovieDirector: {
-    color: '#888',
-    fontSize: 14,
-    marginBottom: 4,
-    fontFamily: 'monospace',
-  },
-  reviewHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 4,
-  },
 
-  reviewDate: {
-    color: '#888',
-    fontSize: 12,
-    fontFamily: 'monospace',
-  },
-  reviewText: {
-    color: '#ccc',
-    fontSize: 13,
-    fontFamily: 'monospace',
-    fontStyle: 'italic',
-    lineHeight: 18,
-  },
   modalContainer: {
     flex: 1,
     backgroundColor: '#000',
