@@ -1,39 +1,102 @@
-# MovieTwitter 🎬
+# The Film Zone 🎬
 
-A Twitter-like social platform specifically designed for movie enthusiasts to share reviews, discuss films, and connect with fellow cinephiles.
+A comprehensive React Native movie discovery and social platform built with Expo. Discover movies, share reviews, track your watchlist, and connect with fellow movie enthusiasts.
 
-## Features
+## 🌟 Features
 
-### 🎥 Movie-Centric Posts
-- **Movie Cards**: Each post includes movie information (title, director, year, genre, runtime)
-- **User Ratings**: 5-star rating system for personal movie ratings
-- **Spoiler Protection**: Built-in spoiler alerts with tap-to-reveal functionality
-- **Movie Metadata**: Display of IMDb-style ratings and movie details
+### 🎥 Movie Discovery
+- **Advanced Search**: Search movies by title, genre, year, cast, and more
+- **Personalized Recommendations**: AI-powered movie suggestions based on your preferences
+- **Genre Exploration**: Browse movies by genre with beautiful category blocks
+- **Streaming Integration**: See where movies are available to stream
+- **Movie Details**: Comprehensive movie information including cast, crew, ratings, and trailers
 
-### 👥 Social Features
-- **Like/Unlike**: Heart posts to show appreciation
-- **Retweet**: Share posts with your followers
-- **Reply**: Engage in conversations about movies
-- **Bookmark**: Save posts for later reading
-- **Share**: Share posts externally
+### 👤 User Experience
+- **User Authentication**: Secure login/signup with Firebase
+- **Profile Management**: Customizable user profiles with watchlists and preferences
+- **Social Features**: Like, comment, and share movie recommendations
+- **Leaderboards**: Compete with friends on movie discovery and ratings
+- **Birthdate Setup**: Age-appropriate content filtering
 
-### 🎨 Modern UI/UX
-- **Dark Theme**: Sleek dark interface perfect for movie watching
-- **Responsive Design**: Optimized for mobile viewing
-- **Interactive Elements**: Smooth animations and feedback
-- **Professional Typography**: Clean, readable text hierarchy
+### 🔍 Discovery System
+- **For You Feed**: Personalized movie recommendations
+- **Trending Movies**: Currently popular films
+- **Genre Pages**: Dedicated pages for each movie genre
+- **Streaming Pages**: Movies available on specific platforms
+- **Advanced Filters**: Filter by rating, year, runtime, and more
 
-### 🔍 Navigation
-- **Home Feed**: Main timeline of movie posts
-- **Explore**: Discover new movies and users (coming soon)
-- **Notifications**: Stay updated on interactions (coming soon)
-- **Profile**: Personal movie collection and stats (coming soon)
+### 📱 Modern UI/UX
+- **Dark Theme**: Sleek, modern dark interface
+- **Responsive Design**: Optimized for both iOS and Android
+- **Smooth Animations**: Fluid transitions and interactions
+- **Bottom Navigation**: Intuitive tab-based navigation
+- **Bottom Sheets**: Modern modal interactions
 
-## TMDB API Integration
+## 🚀 Getting Started
 
-This app uses The Movie Database (TMDB) API to provide real movie data.
+### Prerequisites
 
-### Setup Instructions
+Before you begin, ensure you have the following installed:
+
+- **Node.js** (version 18 or higher) - [Download here](https://nodejs.org/)
+- **npm** or **yarn** package manager
+- **Expo CLI** - Install globally: `npm install -g @expo/cli`
+- **Git** - [Download here](https://git-scm.com/)
+
+#### For iOS Development:
+- **Xcode** (macOS only) - [Download from App Store](https://apps.apple.com/us/app/xcode/id497799835)
+- **iOS Simulator** (comes with Xcode)
+
+#### For Android Development:
+- **Android Studio** - [Download here](https://developer.android.com/studio)
+- **Android SDK** and **Android Emulator**
+
+### Installation
+
+1. **Clone the repository**
+   ```bash
+   git clone https://github.com/yourusername/the-film-zone.git
+   cd the-film-zone
+   ```
+
+2. **Install dependencies**
+   ```bash
+   npm install
+   ```
+
+3. **Configure environment variables**
+   
+   Create a `.env` file in the root directory:
+   ```bash
+   # TMDB API Configuration
+   TMDB_API_KEY=your_tmdb_api_key_here
+   TMDB_ACCESS_TOKEN=your_tmdb_access_token_here
+   
+   # Firebase Configuration
+   FIREBASE_API_KEY=your_firebase_api_key
+   FIREBASE_AUTH_DOMAIN=your_project.firebaseapp.com
+   FIREBASE_PROJECT_ID=your_project_id
+   FIREBASE_STORAGE_BUCKET=your_project.appspot.com
+   FIREBASE_MESSAGING_SENDER_ID=your_sender_id
+   FIREBASE_APP_ID=your_app_id
+   ```
+
+4. **Start the development server**
+   ```bash
+   npm start
+   ```
+
+5. **Run on your preferred platform**
+   - **Web**: Press `w` in the terminal or visit `http://localhost:8081`
+   - **iOS Simulator**: Press `i` in the terminal (requires Xcode)
+   - **Android Emulator**: Press `a` in the terminal (requires Android Studio)
+   - **Physical Device**: Scan the QR code with the Expo Go app
+
+## 🔧 Configuration
+
+### TMDB API Setup
+
+The app uses The Movie Database (TMDB) API for movie data:
 
 1. **Get TMDB API Key**:
    - Go to [https://www.themoviedb.org/settings/api](https://www.themoviedb.org/settings/api)
@@ -42,152 +105,129 @@ This app uses The Movie Database (TMDB) API to provide real movie data.
 
 2. **Configure API Key**:
    - Open `src/config/env.ts`
-   - Replace `YOUR_TMDB_API_KEY_HERE` with your actual API key
-   - Optionally add your access token for v4 API features
-
-3. **Enable/Disable API**:
+   - Replace the placeholder values with your actual API keys
    - Set `ENABLE_REAL_API: true` to use real TMDB data
-   - Set `ENABLE_REAL_API: false` to use mock data for development
 
-### API Features
+### Firebase Setup
 
-- **Movie Search**: Search for movies by title, director, or genre
-- **Trending Movies**: Get currently trending movies
-- **Movie Details**: Full movie information including cast and crew
-- **Movie Recommendations**: Get similar movies
-- **Person Search**: Search for actors and directors
-- **Popular/Top Rated**: Get popular and top-rated movies
-- **Upcoming Movies**: Get upcoming releases
+For user authentication and data storage:
 
-### Usage Examples
+1. **Create Firebase Project**:
+   - Go to [https://console.firebase.google.com/](https://console.firebase.google.com/)
+   - Create a new project
+   - Enable Authentication and Firestore Database
 
-```typescript
-// Search for movies
-import { useSearchMovies } from '../hooks/useApi';
+2. **Get Firebase Configuration**:
+   - Go to Project Settings > General
+   - Scroll down to "Your apps" and add a web app
+   - Copy the configuration object
 
-const { data, loading, error, refetch } = useSearchMovies('Inception', 1);
+3. **Configure Firebase**:
+   - Update `src/config/firebase.ts` with your Firebase configuration
+   - Set up authentication providers in Firebase Console
 
-// Get trending movies
-import { useTrendingMovies } from '../hooks/useApi';
+### Streaming API Setup
 
-const { data, loading, error } = useTrendingMovies('week', 1);
+For streaming availability data:
 
-// Get movie details
-import { useMovieDetails } from '../hooks/useApi';
+1. **Get Streaming API Key**:
+   - Sign up at [JustWatch API](https://www.justwatch.com/api) or similar service
+   - Get your API key
 
-const { data, loading, error } = useMovieDetails('27205'); // Inception movie ID
-```
+2. **Configure Streaming Service**:
+   - Update `src/services/streamingApi.ts` with your API key
+   - Configure the streaming providers you want to support
 
-## Screenshots
-
-The app features:
-- Movie post cards with poster images
-- User profiles with verification badges
-- Interactive action buttons (like, retweet, reply, bookmark, share)
-- Spoiler protection system
-- Star rating display
-- Modern dark theme design
-
-## Getting Started
-
-### Prerequisites
-- Node.js (v14 or higher)
-- npm or yarn
-- Expo CLI (`npm install -g @expo/cli`)
-
-### Installation
-
-1. **Clone the repository**
-   ```bash
-   git clone <repository-url>
-   cd MovieTwitter
-   ```
-
-2. **Install dependencies**
-   ```bash
-   npm install
-   ```
-
-3. **Configure TMDB API** (see setup instructions above)
-
-4. **Start the development server**
-   ```bash
-   npx expo start
-   ```
-
-5. **Run on your preferred platform**
-   - **Web**: Press `w` in the terminal or visit `http://localhost:8081`
-   - **iOS Simulator**: Press `i` in the terminal
-   - **Android Emulator**: Press `a` in the terminal
-   - **Physical Device**: Scan the QR code with Expo Go app
-
-## Project Structure
+## 📁 Project Structure
 
 ```
-MovieTwitter/
+the-film-zone/
 ├── src/
-│   ├── components/
-│   │   ├── MoviePost.tsx      # Individual movie post component
-│   │   ├── Header.tsx         # App header with search and profile
-│   │   └── BottomNavigation.tsx # Bottom tab navigation
-│   ├── screens/
-│   │   └── FeedScreen.tsx     # Main feed screen
-│   ├── types/
-│   │   └── index.ts           # TypeScript type definitions
-│   └── utils/
-│       └── mockData.ts        # Mock data for demonstration
-├── App.tsx                    # Main app component
-└── README.md                  # This file
+│   ├── components/           # Reusable UI components
+│   │   ├── AdvancedSearchFilters.tsx
+│   │   ├── BottomNavigation.tsx
+│   │   ├── DiscoverCategories.tsx
+│   │   ├── GenreBlocks.tsx
+│   │   ├── Header.tsx
+│   │   ├── MoviePost.tsx
+│   │   ├── OnboardingNotification.tsx
+│   │   ├── ProfilePictureEditor.tsx
+│   │   ├── RecommendationModal.tsx
+│   │   ├── ShareOptionsBottomSheet.tsx
+│   │   ├── SimpleForYou.tsx
+│   │   ├── StreamingBlocks.tsx
+│   │   └── TrailerModal.tsx
+│   ├── config/              # Configuration files
+│   │   ├── discoverCategories.ts
+│   │   ├── env.ts
+│   │   ├── firebase.ts
+│   │   └── userProfile.ts
+│   ├── context/             # React Context providers
+│   │   ├── AuthContext.tsx
+│   │   ├── LibraryContext.tsx
+│   │   ├── ProfileContext.tsx
+│   │   ├── UserProfileContext.tsx
+│   │   └── UsersContext.tsx
+│   ├── hooks/               # Custom React hooks
+│   │   ├── useAnalytics.ts
+│   │   ├── useApi.ts
+│   │   └── useSimpleRecommendations.ts
+│   ├── screens/             # App screens
+│   │   ├── AuthScreen.tsx
+│   │   ├── BirthdateSetupScreen.tsx
+│   │   ├── FeedScreen.tsx
+│   │   ├── GenrePage.tsx
+│   │   ├── LeaderboardScreen.tsx
+│   │   ├── LibraryScreen.tsx
+│   │   ├── MovieDetailsScreen.tsx
+│   │   ├── ProfileScreen.tsx
+│   │   ├── ReviewsScreen.tsx
+│   │   ├── SettingsScreen.tsx
+│   │   ├── StreamingPage.tsx
+│   │   └── WatchStatsScreen.tsx
+│   ├── services/            # API and business logic
+│   │   ├── analyticsService.ts
+│   │   ├── commentService.ts
+│   │   ├── databaseService.ts
+│   │   ├── simpleRecommendationService.ts
+│   │   ├── streamingApi.ts
+│   │   └── tmdbApi.ts
+│   ├── types/               # TypeScript type definitions
+│   │   └── index.ts
+│   └── utils/               # Utility functions
+│       ├── movieUtils.ts
+│       ├── runtimeUtils.ts
+│       └── userUtils.ts
+├── assets/                  # Static assets
+├── App.tsx                  # Main app component
+├── app.json                 # Expo configuration
+├── eas.json                 # EAS Build configuration
+└── package.json             # Dependencies and scripts
 ```
 
-## Mock Data
+## 🛠️ Available Scripts
 
-The app currently uses mock data to demonstrate functionality:
+- `npm start` - Start the Expo development server
+- `npm run android` - Run on Android device/emulator
+- `npm run ios` - Run on iOS device/simulator
+- `npm run web` - Run on web browser
+- `npm run build:android` - Build Android APK
+- `npm run build:ios` - Build iOS app
 
-### Sample Users
-- **Sarah Chen** (@cinemafanatic) - Verified film critic
-- **David Rodriguez** (@filmcritic_dave) - Verified movie reviewer
-- **Emma Thompson** (@indie_movies) - Indie film enthusiast
-- **Mike Johnson** (@blockbuster_lover) - Action movie fan
+## 📱 Platform Support
 
-### Sample Movies
-- **Inception** (2010) - Christopher Nolan
-- **The Grand Budapest Hotel** (2014) - Wes Anderson
-- **Parasite** (2019) - Bong Joon-ho
-- **Mad Max: Fury Road** (2015) - George Miller
+- **iOS**: 13.0+
+- **Android**: API level 21+ (Android 5.0)
+- **Web**: Modern browsers with ES6+ support
 
-### Sample Posts
-- Movie reviews and discussions
-- Spoiler-protected content
-- User ratings and opinions
-- Hashtag discussions
+## 🔒 Security & Privacy
 
-## Future Enhancements
+- User authentication handled securely through Firebase
+- API keys stored in environment variables
+- Age-appropriate content filtering
+- Privacy-compliant data handling
 
-### Phase 2 Features
-- **Movie Database Integration**: Connect to TMDB or OMDB APIs
-- **User Authentication**: Sign up/login functionality
-- **Real-time Updates**: Live notifications and feed updates
-- **Search & Filter**: Find movies, users, and posts
-- **User Profiles**: Personal movie collections and stats
-
-### Phase 3 Features
-- **Movie Watchlists**: Create and share watchlists
-- **Advanced Filtering**: Filter by genre, year, rating, etc.
-- **Social Features**: Follow users, create movie clubs
-- **Push Notifications**: Stay updated on new releases
-- **Offline Support**: Cache posts for offline reading
-
-## Tech Stack
-
-- **Framework**: React Native with Expo
-- **Language**: TypeScript
-- **UI Components**: Custom components with React Native
-- **Icons**: Expo Vector Icons (Ionicons)
-- **State Management**: React Hooks
-- **Styling**: StyleSheet API
-
-## Contributing
+## 🤝 Contributing
 
 1. Fork the repository
 2. Create a feature branch (`git checkout -b feature/amazing-feature`)
@@ -195,15 +235,37 @@ The app currently uses mock data to demonstrate functionality:
 4. Push to the branch (`git push origin feature/amazing-feature`)
 5. Open a Pull Request
 
-## License
+## 📄 License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
-## Acknowledgments
+## 🙏 Acknowledgments
 
-- Movie posters and data are for demonstration purposes
-- Icons provided by Ionicons
-- Design inspired by modern social media platforms
-- [TMDB](https://www.themoviedb.org/) for providing the movie database API
+- [The Movie Database (TMDB)](https://www.themoviedb.org/) for providing comprehensive movie data
 - [Expo](https://expo.dev/) for the React Native development platform
+- [Firebase](https://firebase.google.com/) for authentication and database services
 - [React Native](https://reactnative.dev/) for the mobile app framework 
+- [JustWatch](https://www.justwatch.com/) for streaming availability data
+
+## 📞 Support
+
+If you encounter any issues or have questions:
+
+1. Check the [Issues](https://github.com/yourusername/the-film-zone/issues) page
+2. Create a new issue with detailed information
+3. Contact the development team
+
+## 🗺️ Roadmap
+
+### Upcoming Features
+- [ ] Push notifications for new releases
+- [ ] Offline movie caching
+- [ ] Social movie clubs and groups
+- [ ] Advanced recommendation algorithms
+- [ ] Movie trailer integration
+- [ ] Watch party features
+- [ ] Integration with more streaming services
+
+---
+
+**Happy movie discovering! 🍿**
