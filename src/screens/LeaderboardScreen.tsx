@@ -30,7 +30,7 @@ const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({ navigation }) => 
     const leaderboardEntries: LeaderboardUser[] = allUsers.map(user => ({
       id: user.uid,
       username: user.username,
-      movieCount: user.watchedMovies ? user.watchedMovies.length : 0,
+      movieCount: user.movieCount || 0,
       rank: 0, // Will be calculated below
       isCurrentUser: user.uid === userProfile?.uid
     }));

@@ -13,9 +13,10 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, setDoc, collection, query, where, getDocs } from 'firebase/firestore';
 import { auth, db } from '../config/firebase';
 import { useLibrary } from '../context/LibraryContext';
+
 import ProfileSetupScreen from './ProfileSetupScreen';
 import BirthdateSetupScreen from './BirthdateSetupScreen';
 import LocationSetupScreen from './LocationSetupScreen';
@@ -45,6 +46,7 @@ interface OnboardingData {
 export default function AuthScreen({ onAuthSuccess, onBackToOnboarding, initialMode }: AuthScreenProps) {
   const [isLogin, setIsLogin] = useState(initialMode === 'signup' ? false : true);
   const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -65,6 +67,27 @@ export default function AuthScreen({ onAuthSuccess, onBackToOnboarding, initialM
   });
 
   const { loadOnboardingMovies } = useLibrary();
+
+  const findUserByUsername = async (usernameInput: string): Promise<string | null> => {
+    try {
+      // Remove @ if user included it
+      const cleanUsername = usernameInput.replace('@', '');
+      const usernameQuery = query(
+        collection(db, 'users'),
+        where('username', '==', `@${cleanUsername}`)
+      );
+      
+      const querySnapshot = await getDocs(usernameQuery);
+      if (!querySnapshot.empty) {
+        const userDoc = querySnapshot.docs[0];
+        return userDoc.data().email;
+      }
+      return null;
+    } catch (error) {
+      console.error('Error finding user by username:', error);
+      return null;
+    }
+  };
 
   const saveUserProfile = async (uid: string, userEmail: string, currentOnboardingData?: OnboardingData) => {
     const dataToSave = currentOnboardingData || onboardingData;
@@ -102,8 +125,8 @@ export default function AuthScreen({ onAuthSuccess, onBackToOnboarding, initialM
   const handleAuth = async () => {
     if (isLogin) {
       // Login logic
-      if (!email || !password) {
-        Alert.alert('Error', 'Please fill in all fields');
+      if ((!email && !username) || !password) {
+        Alert.alert('Error', 'Please enter your email/username and password');
         return;
       }
 
@@ -114,7 +137,20 @@ export default function AuthScreen({ onAuthSuccess, onBackToOnboarding, initialM
 
       setLoading(true);
       try {
-        await signInWithEmailAndPassword(auth, email, password);
+        let userEmail = email;
+        
+        // If username is provided, find the corresponding email
+        if (username && !email) {
+          const foundEmail = await findUserByUsername(username);
+          if (!foundEmail) {
+            Alert.alert('Error', 'No account found with this username. Please check your username or try signing in with your email.');
+            setLoading(false);
+            return;
+          }
+          userEmail = foundEmail;
+        }
+
+        await signInWithEmailAndPassword(auth, userEmail, password);
         console.log('Sign in successful');
         onAuthSuccess();
       } catch (error: any) {
@@ -123,7 +159,7 @@ export default function AuthScreen({ onAuthSuccess, onBackToOnboarding, initialM
         
         switch (error.code) {
           case 'auth/user-not-found':
-            errorMessage = 'No account found with this email. Please sign up instead.';
+            errorMessage = 'No account found with this email/username. Please sign up instead.';
             break;
           case 'auth/wrong-password':
             errorMessage = 'Incorrect password. Please try again.';
@@ -235,6 +271,10 @@ export default function AuthScreen({ onAuthSuccess, onBackToOnboarding, initialM
         await saveUserProfile(user.uid, email, updatedOnboardingData);
         // Load onboarding movies into the library
         await loadOnboardingMovies(updatedOnboardingData.watchedMovies, updatedOnboardingData.watchlistMovies);
+        
+        // Track onboarding movies for recommendations
+
+        
         console.log('Onboarding completed (without genres), calling onAuthSuccess');
       }
     } catch (error) {
@@ -244,6 +284,8 @@ export default function AuthScreen({ onAuthSuccess, onBackToOnboarding, initialM
     // Complete onboarding and go to main app
     onAuthSuccess();
   };
+
+
 
   const handleOnboardingBack = () => {
     switch (onboardingStep) {
@@ -334,21 +376,18 @@ export default function AuthScreen({ onAuthSuccess, onBackToOnboarding, initialM
 
   // Render auth screen
   return (
-    <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-    >
-      <ScrollView contentContainerStyle={styles.scrollContainer}>
-        {/* Back Arrow */}
-        {onBackToOnboarding && (
-          <TouchableOpacity 
-            style={styles.backButton} 
-            onPress={onBackToOnboarding}
-          >
-            <Ionicons name="arrow-back" size={24} color="#fff" />
-          </TouchableOpacity>
-        )}
-        
+    <View style={styles.container}>
+      {/* Back Arrow */}
+      {onBackToOnboarding && (
+        <TouchableOpacity 
+          style={styles.backButton} 
+          onPress={onBackToOnboarding}
+        >
+          <Ionicons name="arrow-back" size={24} color="#fff" />
+        </TouchableOpacity>
+      )}
+      
+      <View style={styles.mainContainer}>
         {/* Header */}
         <View style={styles.header}>
           <Text style={styles.title}>
@@ -386,18 +425,41 @@ export default function AuthScreen({ onAuthSuccess, onBackToOnboarding, initialM
             </View>
           )}
 
-          {/* Email and Password Section */}
+          {/* Email/Username and Password Section */}
           <View style={styles.section}>
-            <TextInput
-              style={styles.input}
-              placeholder="Email"
-              placeholderTextColor="#666"
-              value={email}
-              onChangeText={setEmail}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
+            {isLogin ? (
+              // For login, show either email or username field
+              <TextInput
+                style={styles.input}
+                placeholder="Email or Username"
+                placeholderTextColor="#666"
+                value={email || username}
+                onChangeText={(text) => {
+                  // Clear both fields and set the appropriate one
+                  setEmail('');
+                  setUsername('');
+                  if (text.includes('@')) {
+                    setEmail(text);
+                  } else {
+                    setUsername(text);
+                  }
+                }}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+            ) : (
+              // For signup, show email field
+              <TextInput
+                style={styles.input}
+                placeholder="Email"
+                placeholderTextColor="#666"
+                value={email}
+                onChangeText={setEmail}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+            )}
             
             <View style={styles.passwordContainer}>
               <TextInput
@@ -494,8 +556,8 @@ export default function AuthScreen({ onAuthSuccess, onBackToOnboarding, initialM
             </Text>
           </TouchableOpacity>
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </View>
+    </View>
   );
 }
 
@@ -504,20 +566,20 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#000',
   },
-  scrollContainer: {
-    flexGrow: 1,
+  mainContainer: {
+    flex: 1,
     justifyContent: 'center',
     paddingHorizontal: 24,
-    paddingTop: 60,
+    paddingTop: 40,
     paddingBottom: 40,
   },
   header: {
     alignItems: 'flex-start',
-    marginBottom: 48,
-    marginTop: -20,
+    marginBottom: 32,
+    marginTop: 0,
   },
   title: {
-    fontSize: 36,
+    fontSize: 28,
     fontWeight: 'bold',
     color: '#fff',
     fontFamily: 'monospace',
@@ -707,5 +769,12 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: '#ccc',
     fontFamily: 'monospace',
+  },
+  helperText: {
+    marginTop: 8,
+    fontSize: 12,
+    color: '#666',
+    fontFamily: 'monospace',
+    textAlign: 'center',
   },
 }); 

@@ -19,6 +19,8 @@ import UserDeletionScreen from './src/screens/UserDeletionScreen';
 import FirebaseCleanupScreen from './src/screens/FirebaseCleanupScreen';
 import AuthScreen from './src/screens/AuthScreen';
 import OnboardingScreen from './src/screens/OnboardingScreen';
+import GenrePage from './src/screens/GenrePage';
+import StreamingPage from './src/screens/StreamingPage';
 
 import { LibraryProvider } from './src/context/LibraryContext';
 import { ProfileProvider } from './src/context/ProfileContext';
@@ -54,6 +56,22 @@ type RootStackParamList = {
   DataManagement: undefined;
   UserDeletion: undefined;
   FirebaseCleanup: undefined;
+  GenrePage: {
+    genre: { id: number; name: string; color: string };
+    onPressMovie?: (movie: any) => void;
+    isMovieSaved?: (movieId: string) => boolean;
+    isMovieWatched?: (movieId: string) => boolean;
+    getMovieRating?: (movieId: string) => any;
+    getRatingIcon?: (rating: any) => any;
+  };
+  StreamingPage: {
+    streaming: { id: string; name: string; color: string; providerId: number };
+    onPressMovie?: (movie: any) => void;
+    isMovieSaved?: (movieId: string) => boolean;
+    isMovieWatched?: (movieId: string) => boolean;
+    getMovieRating?: (movieId: string) => any;
+    getRatingIcon?: (rating: any) => any;
+  };
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList & { Settings: undefined }>();
@@ -101,6 +119,44 @@ function AuthScreenWrapper({ navigation, route }: any) {
   );
 }
 
+// Wrapper component for GenrePage
+function GenrePageWrapper({ navigation, route }: any) {
+  const handleBack = () => {
+    navigation.goBack();
+  };
+
+  return (
+    <GenrePage
+      genre={route.params?.genre}
+      onBack={handleBack}
+      onPressMovie={route.params?.onPressMovie}
+      isMovieSaved={route.params?.isMovieSaved}
+      isMovieWatched={route.params?.isMovieWatched}
+      getMovieRating={route.params?.getMovieRating}
+      getRatingIcon={route.params?.getRatingIcon}
+    />
+  );
+}
+
+// Wrapper component for StreamingPage
+function StreamingPageWrapper({ navigation, route }: any) {
+  const handleBack = () => {
+    navigation.goBack();
+  };
+
+  return (
+    <StreamingPage
+      streaming={route.params?.streaming}
+      onBack={handleBack}
+      onPressMovie={route.params?.onPressMovie}
+      isMovieSaved={route.params?.isMovieSaved}
+      isMovieWatched={route.params?.isMovieWatched}
+      getMovieRating={route.params?.getMovieRating}
+      getRatingIcon={route.params?.getRatingIcon}
+    />
+  );
+}
+
 function AppContent() {
   const { user, loading, hasCompletedOnboarding } = useAuth();
 
@@ -139,6 +195,8 @@ function AppContent() {
             <Stack.Screen name="UserDeletion" component={UserDeletionScreen} />
 
             <Stack.Screen name="FirebaseCleanup" component={FirebaseCleanupScreen} />
+            <Stack.Screen name="GenrePage" component={GenrePageWrapper} />
+            <Stack.Screen name="StreamingPage" component={StreamingPageWrapper} />
           </>
         ) : (
           // User is not authenticated OR hasn't completed onboarding - show onboarding/auth

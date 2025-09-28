@@ -31,6 +31,7 @@ export interface Movie {
   directorId?: string | null;
   runtime: string;
   overview?: string;
+  releaseDate?: string; // Release date from TMDB API
   // TV-specific fields (optional)
   seasonNumber?: number;
   episodeNumber?: number;

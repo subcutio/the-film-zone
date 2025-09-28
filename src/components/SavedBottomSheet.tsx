@@ -445,6 +445,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '500',
     fontFamily: 'monospace',
+    textAlign: 'center',
   },
   listButtonTextSelected: {
     color: '#fff',
@@ -504,13 +505,14 @@ const styles = StyleSheet.create({
   },
   priorityButtonSelected: {
     backgroundColor: '#222',
-    borderColor: '#444',
+    borderColor: '#fff',
   },
   priorityButtonText: {
     color: '#ccc',
     fontSize: 14,
     fontWeight: '500',
     fontFamily: 'monospace',
+    textAlign: 'center',
   },
   priorityButtonTextSelected: {
     color: '#fff',
@@ -543,6 +545,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '500',
     fontFamily: 'monospace',
+    textAlign: 'center',
   },
   optionTextSelected: {
     color: '#fff',
@@ -584,6 +587,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '500',
     fontFamily: 'monospace',
+    textAlign: 'center',
   },
   tagButtonTextSelected: {
     color: '#fff',

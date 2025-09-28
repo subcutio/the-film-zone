@@ -4,6 +4,7 @@ import { auth, db } from '../config/firebase';
 import { doc, getDoc, setDoc, onSnapshot } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 
+
 export type Movie = {
   id: string;
   title: string;
@@ -215,7 +216,7 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
                 id: movie.id.toString(),
                 title: movie.title,
                 year: new Date(movie.release_date).getFullYear(),
-                director: '',
+                director: movie.director || '',
                 poster: posterUrl,
                 dateAdded: movie.dateAdded || new Date().toISOString(), // Preserve original dateAdded
                 isWatched: false,
@@ -402,7 +403,11 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         reviews: reviewsToSave,
         comments: newComments,
         playlists: removeUndefinedValues(newPlaylists),
+        // Update movie count for leaderboard accuracy
+        movieCount: watchedMoviesForFirebase.length,
       };
+      
+      console.log('LibraryContext - Saving to Firebase with movie count:', watchedMoviesForFirebase.length);
 
       // Final check - remove any remaining undefined values
       const finalData = JSON.parse(JSON.stringify(dataToSave, (key, value) => 
@@ -426,9 +431,12 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
       hasPoster: !!movie.poster,
       posterLength: movie.poster?.length || 0
     });
+    
     const newLibrary = [...library, movie];
     setLibrary(newLibrary);
     await saveToFirebase(newLibrary, reviews, playlists, true);
+    
+
   };
 
   const removeFromLibrary = async (movieId: string) => {
@@ -654,6 +662,8 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
     );
     setLibrary(newLibrary);
     await saveToFirebase(newLibrary);
+    
+
   };
 
   const removeDuplicates = () => {
@@ -690,7 +700,11 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         })),
         // Preserve existing reviews by not overwriting them
         reviews: reviews,
+        // Update the user's movie count for leaderboard accuracy
+        movieCount: watchedMovies.length,
       }, { merge: true });
+      
+      console.log('LibraryContext - Saved onboarding movies with count:', watchedMovies.length);
 
       // Also add to local library state
       const onboardingWatchedMovies = watchedMovies.map(movie => {

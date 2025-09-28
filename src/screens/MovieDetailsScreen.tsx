@@ -8,7 +8,6 @@ import {
   StyleSheet,
   Dimensions,
   ActivityIndicator,
-  Linking,
   StatusBar,
   Keyboard,
   Alert,
@@ -21,8 +20,12 @@ import { useMovieDetails, useTrendingMovies } from '../hooks/useApi';
 import { WatchedBottomSheet, RatingDetails } from '../components/RatingDetailsBottomSheet';
 import { SavedBottomSheet, SavedDetails } from '../components/SavedBottomSheet';
 import { ShareRecommendationSheet } from '../components/ShareRecommendationSheet';
+import InstagramStoryShare from '../components/InstagramStoryShare';
+import ShareOptionsBottomSheet from '../components/ShareOptionsBottomSheet';
+import TrailerModal from '../components/TrailerModal';
 import { useLibrary } from '../context/LibraryContext';
 import { useUserProfile } from '../context/UserProfileContext';
+import { useScreenTracking, useMovieTracking, useShareTracking } from '../hooks/useAnalytics';
 
 import { getMovieWatchProviders } from '../services/tmdbApi';
 import Svg, { Circle } from 'react-native-svg';
@@ -30,6 +33,7 @@ import { mockMovieActivityPosts, mockUsers } from '../utils/mockData';
 import { addUserReview, addUserWatched, addUserSaved } from './FeedScreen';
 import { Movie } from '../types';
 import { formatRuntime } from '../utils/runtimeUtils';
+import { isMovieReleased, getReleaseStatus, formatReleaseDate } from '../utils/movieUtils';
 
 
 const { width, height } = Dimensions.get('window');
@@ -67,9 +71,16 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
   const [showSavedSheet, setShowSavedSheet] = useState(false);
   const [showShareSheet, setShowShareSheet] = useState(false);
   const [showTrailerModal, setShowTrailerModal] = useState(false);
+  const [showInstagramStory, setShowInstagramStory] = useState(false);
+  const [showShareOptions, setShowShareOptions] = useState(false);
   const { addToLibrary, removeFromLibrary, toggleWatched, library, addReview, reviews } = useLibrary();
 
   const [watchProviders, setWatchProviders] = useState<any>(null);
+
+  // Analytics hooks
+  useScreenTracking('MovieDetails');
+  const { trackMovieView, trackTrailerView } = useMovieTracking();
+  const { trackShare } = useShareTracking();
 
   // Action button states
   const [isWatched, setIsWatched] = useState(false);
@@ -78,7 +89,7 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
 
   // Check if movie is already in library and watched
   const savedMovie = library.find(m => m.id === movieId);
-  const isWatchedFromLibrary = savedMovie?.isWatched || false;
+  const isWatchedFromLibrary = Boolean(savedMovie?.isWatched);
   const isSavedFromLibrary = !!savedMovie && !isWatchedFromLibrary;
 
   // Initialize states from library
@@ -101,6 +112,16 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
   // Action button handlers
   // Update handleWatchedPress to always remove from saved before marking as watched
   const handleWatchedPress = () => {
+    // Check if movie is released
+    if (movie && !isMovieReleased(movie.releaseDate)) {
+      Alert.alert(
+        'Movie Not Released Yet',
+        `"${movie.title}" hasn't been released yet. You can't mark it as watched until it's available.`,
+        [{ text: 'OK' }]
+      );
+      return;
+    }
+
     if (!isWatched) {
       // Remove from saved if currently saved
       if (isSaved) {
@@ -414,16 +435,62 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
   };
 
   const handleSharePress = () => {
-    setShowShareSheet(true);
+    setShowShareOptions(true);
+  };
+
+  const handleCopyLink = async () => {
+    if (!movie) return;
+    
+    try {
+      // Track share action
+      trackShare(movie.id, movie.title, 'copy_link');
+      
+      // Create a shareable link (you can customize this URL structure)
+      const shareableLink = `https://thefilmzone.com/movie/${movie.id}`;
+      
+      // Copy to clipboard
+      const Clipboard = await import('expo-clipboard');
+      await Clipboard.default.setStringAsync(shareableLink);
+      
+      // Show success message
+      Alert.alert('Link Copied', 'Movie link has been copied to your clipboard!');
+      setShowShareOptions(false);
+    } catch (error) {
+      console.error('Error copying link:', error);
+      Alert.alert('Error', 'Failed to copy link to clipboard');
+    }
+  };
+
+  const handleText = () => {
+    if (!movie) return;
+    
+    try {
+      // Track share action
+      trackShare(movie.id, movie.title, 'text_share');
+      
+      // Create shareable text
+      const shareText = `Check out "${movie.title}" (${movie.year}) on The Film Zone! ★ ${movie.rating}/10`;
+      
+      // Use native sharing
+      const { Share } = require('react-native');
+      Share.share({
+        message: shareText,
+        title: movie.title,
+      });
+      
+      setShowShareOptions(false);
+    } catch (error) {
+      console.error('Error sharing via text:', error);
+      Alert.alert('Error', 'Failed to share via text');
+    }
   };
 
   const handleTrailerPress = () => {
     if (movie?.trailerUrl) {
-      // Open trailer in device's default browser/app
-      Linking.openURL(movie.trailerUrl).catch(err => {
-        console.error('Error opening trailer:', err);
-        Alert.alert('Error', 'Could not open trailer');
-      });
+      // Track trailer view
+      trackTrailerView(movie.id, movie.title);
+      // Show embedded trailer modal
+      setShowTrailerModal(true);
     } else {
       // Show modal if no trailer available
       setShowTrailerModal(true);
@@ -665,6 +732,38 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
               style={styles.poster}
               resizeMode="cover"
             />
+            
+            {/* Release date countdown overlay for unreleased movies */}
+            {movie.releaseDate && !isMovieReleased(movie.releaseDate) && (
+              <View style={{ position: 'absolute', top: 8, left: 8 }}>
+                <View style={styles.ratingIconContainer}>
+                  <Text style={{ color: '#fff', fontSize: 11, fontWeight: '600', textAlign: 'center' }}>
+                    {(() => {
+                      const releaseDate = new Date(movie.releaseDate);
+                      if (isNaN(releaseDate.getTime()) || releaseDate.toString() === 'Invalid Date') return 'TBA';
+                      
+                      const today = new Date();
+                      today.setHours(0, 0, 0, 0);
+                      releaseDate.setHours(0, 0, 0, 0);
+                      
+                      const diffTime = releaseDate.getTime() - today.getTime();
+                      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+                      
+                      if (diffDays === 0) return 'Today';
+                      if (diffDays === 1) return 'Tomorrow';
+                      if (diffDays <= 7) return `In ${diffDays} days`;
+                      if (diffDays <= 30) return `In ${diffDays} days`;
+                      if (diffDays <= 365) {
+                        const months = Math.floor(diffDays / 30);
+                        return months === 1 ? 'In 1 month' : `In ${months} months`;
+                      }
+                      const years = Math.floor(diffDays / 365);
+                      return years === 1 ? 'In 1 year' : `In ${years} years`;
+                    })()}
+                  </Text>
+                </View>
+              </View>
+            )}
               {/* User Score Circular Badge */}
               {typeof movie.vote_average === 'number' && (
                 <View style={{
@@ -839,12 +938,26 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
                 onPress={handleWatchedPress}
             >
               <Ionicons 
-                  name={isWatched ? "checkmark-circle" : "checkmark-circle-outline"} 
+                  name={
+                    movie && !isMovieReleased(movie.releaseDate) 
+                      ? "lock-closed" 
+                      : isWatched 
+                        ? "checkmark-circle" 
+                        : "checkmark-circle-outline"
+                  } 
                 size={20} 
-                  color={getActionButtonIconColor(isWatched)} 
+                  color={
+                    movie && !isMovieReleased(movie.releaseDate)
+                      ? "#888"
+                      : getActionButtonIconColor(isWatched)
+                  } 
               />
-                <Text style={[styles.actionTagButtonText, getActionButtonTextStyle(isWatched)]}>
-                  WATCHED
+                <Text style={[
+                  styles.actionTagButtonText, 
+                  getActionButtonTextStyle(isWatched),
+                  movie && !isMovieReleased(movie.releaseDate) && { color: "#888" }
+                ]}>
+                  {movie && !isMovieReleased(movie.releaseDate) ? "LOCKED" : "WATCHED"}
                 </Text>
             </TouchableOpacity>
             <TouchableOpacity 
@@ -1206,29 +1319,57 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
         recommendationCount={0}
       />
 
-      {/* Trailer Not Available Modal */}
+      {/* Share Options Bottom Sheet */}
+      <ShareOptionsBottomSheet
+        isVisible={showShareOptions}
+        onClose={() => setShowShareOptions(false)}
+        onInstagramStories={() => {
+          // Track share action
+          trackShare(movie?.id || '', movie?.title || '', 'instagram_story');
+          setShowShareOptions(false);
+          setShowInstagramStory(true);
+        }}
+        onCopyLink={handleCopyLink}
+        onText={handleText}
+      />
+
+      {/* Instagram Story Modal */}
       <Modal
-        visible={showTrailerModal}
-        transparent={true}
-        animationType="fade"
-        onRequestClose={() => setShowTrailerModal(false)}
+        visible={showInstagramStory}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setShowInstagramStory(false)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Ionicons name="film-outline" size={48} color="#FF6B6B" style={{ marginBottom: 16 }} />
-            <Text style={styles.modalTitle}>No Trailer Available</Text>
-            <Text style={styles.modalText}>
-              Sorry, no trailer is currently available for "{movie?.title}".
-            </Text>
-            <TouchableOpacity
-              style={styles.modalButton}
-              onPress={() => setShowTrailerModal(false)}
-            >
-              <Text style={styles.modalButtonText}>Close</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
+        {movie && (
+          <InstagramStoryShare
+            movie={{
+              id: movie.id,
+              title: movie.title,
+              year: movie.year,
+              rating: movie.rating,
+              poster: movie.poster,
+              director: movie.director
+            }}
+            userRating={userReview?.rating}
+            username={userProfile?.username}
+            watchDate={userReview?.watchDate ? new Date(userReview.watchDate).toLocaleDateString('en-US', { 
+              year: 'numeric', 
+              month: 'short', 
+              day: 'numeric' 
+            }) : undefined}
+            totalMoviesWatched={userProfile?.watchedMovies?.length || 0}
+            onClose={() => setShowInstagramStory(false)}
+          />
+        )}
       </Modal>
+
+      {/* Trailer Modal */}
+      <TrailerModal
+        visible={showTrailerModal}
+        onClose={() => setShowTrailerModal(false)}
+        trailerUrl={movie?.trailerUrl || null}
+        movieTitle={movie?.title || ''}
+      />
     </View>
   );
 };
@@ -1985,47 +2126,7 @@ const styles = StyleSheet.create({
     height: 16,
     marginRight: 6,
   },
-  // Modal Styles
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.8)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  modalContent: {
-    backgroundColor: '#181818',
-    borderRadius: 12,
-    padding: 24,
-    marginHorizontal: 20,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#333',
-  },
-  modalTitle: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: 'bold',
-    marginBottom: 12,
-    textAlign: 'center',
-  },
-  modalText: {
-    color: '#ccc',
-    fontSize: 14,
-    textAlign: 'center',
-    lineHeight: 20,
-    marginBottom: 20,
-  },
-  modalButton: {
-    backgroundColor: '#FF6B6B',
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 8,
-  },
-  modalButtonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-  },
+
   ratingIconContainer: {
     backgroundColor: '#000000',
     borderRadius: 4,

@@ -919,6 +919,34 @@ export const getMovieWatchProviders = async (movieId: string, region: string = '
   }
 };
 
+// Fetch all available watch providers
+export const getWatchProviders = async (region: string = 'US') => {
+  try {
+    const response = await tmdbApi.get('/watch/providers/movie', {
+      params: { watch_region: region }
+    });
+    console.log('Available watch providers:', response.data.results?.slice(0, 10));
+    return response.data.results || [];
+  } catch (error) {
+    console.error('Error fetching watch providers:', error);
+    return [];
+  }
+};
+
+// Get specific provider ID by name
+export const getProviderIdByName = async (providerName: string, region: string = 'US') => {
+  try {
+    const providers = await getWatchProviders(region);
+    const provider = providers.find((p: any) => 
+      p.provider_name?.toLowerCase().includes(providerName.toLowerCase())
+    );
+    return provider?.provider_id;
+  } catch (error) {
+    console.error('Error getting provider ID:', error);
+    return null;
+  }
+};
+
 // Discover API Functions
 export interface DiscoverFilters {
   sortBy?: 'popularity.desc' | 'vote_average.desc' | 'release_date.desc' | 'title.asc';
@@ -1327,6 +1355,88 @@ export const getFeelGoodMovies = async (page: number = 1) => {
     };
   } catch (error) {
     console.error('Error fetching feel good movies:', error);
+    throw error;
+  }
+};
+
+// Get similar movies for a given movie ID
+export const getSimilarMovies = async (movieId: string, page: number = 1) => {
+  try {
+    const response = await tmdbApi.get(`/movie/${movieId}/similar`, {
+      params: {
+        page,
+        language: 'en-US',
+      },
+    });
+
+    return response.data.results.map(formatMovie);
+  } catch (error) {
+    console.error('Error fetching similar movies:', error);
+    throw error;
+  }
+};
+
+// Get recommendations for a given movie ID
+export const getMovieRecommendationsById = async (movieId: string, page: number = 1) => {
+  try {
+    const response = await tmdbApi.get(`/movie/${movieId}/recommendations`, {
+      params: {
+        page,
+        language: 'en-US',
+      },
+    });
+
+    return response.data.results.map(formatMovie);
+  } catch (error) {
+    console.error('Error fetching movie recommendations:', error);
+    throw error;
+  }
+};
+
+// Get trending movies in a specific genre
+export const getRecommendations = async (genre: string, page: number = 1) => {
+  try {
+    // Map genre names to TMDB genre IDs
+    const genreMap: { [key: string]: string } = {
+      'Action': '28',
+      'Adventure': '12',
+      'Animation': '16',
+      'Comedy': '35',
+      'Crime': '80',
+      'Documentary': '99',
+      'Drama': '18',
+      'Family': '10751',
+      'Fantasy': '14',
+      'History': '36',
+      'Horror': '27',
+      'Music': '10402',
+      'Mystery': '9648',
+      'Romance': '10749',
+      'Science Fiction': '878',
+      'TV Movie': '10770',
+      'Thriller': '53',
+      'War': '10752',
+      'Western': '37'
+    };
+
+    const genreId = genreMap[genre] || '28'; // Default to Action if genre not found
+
+    const response = await tmdbApi.get('/discover/movie', {
+      params: {
+        with_genres: genreId,
+        sort_by: 'popularity.desc',
+        'vote_average.gte': 6.0,
+        'vote_count.gte': 100,
+        include_adult: false,
+        include_video: false,
+        page,
+        language: 'en-US',
+      },
+    });
+
+    return response.data.results.map(formatMovie);
+  } catch (error) {
+    console.error('Error fetching genre recommendations:', error);
     throw error;
   }
 };

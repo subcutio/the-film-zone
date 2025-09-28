@@ -23,11 +23,13 @@ export default function BirthdateSetupScreen({ onComplete, onBack }: BirthdateSe
   const [showDatePicker, setShowDatePicker] = useState(false);
 
   const handleDateChange = (event: any, selectedDate?: Date) => {
+    // Handle Android date picker dismissal
     if (Platform.OS === 'android') {
       setShowDatePicker(false);
     }
     
-    if (selectedDate) {
+    // Only update birthdate if a date was actually selected
+    if (selectedDate && event.type !== 'dismissed') {
       setBirthdate(selectedDate);
     }
   };
@@ -44,37 +46,86 @@ export default function BirthdateSetupScreen({ onComplete, onBack }: BirthdateSe
     setShowDatePicker(false);
   };
 
+  // Improved age calculation function
+  const calculateAge = (birthDate: Date): number => {
+    const today = new Date();
+    
+    // Create dates for comparison (ignore time)
+    const birth = new Date(birthDate.getFullYear(), birthDate.getMonth(), birthDate.getDate());
+    const current = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    
+    let age = current.getFullYear() - birth.getFullYear();
+    
+    // Check if birthday has occurred this year
+    const hasHadBirthdayThisYear = 
+      current.getMonth() > birth.getMonth() || 
+      (current.getMonth() === birth.getMonth() && current.getDate() >= birth.getDate());
+    
+    if (!hasHadBirthdayThisYear) {
+      age--;
+    }
+    
+    return age;
+  };
+
   const handleContinue = () => {
     if (!birthdate) {
       Alert.alert('Error', 'Please select your birthdate');
       return;
     }
 
-    // Check if user is at least 13 years old (common requirement)
-    const today = new Date();
-    const age = today.getFullYear() - birthdate.getFullYear();
-    const monthDiff = today.getMonth() - birthdate.getMonth();
-    
-    if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthdate.getDate())) {
-      age--;
-    }
+    try {
+      // Use improved age calculation
+      const age = calculateAge(birthdate);
+      
+      console.log('BirthdateSetupScreen Debug - Selected date:', birthdate);
+      console.log('BirthdateSetupScreen Debug - Calculated age:', age);
 
-    if (age < 13) {
-      Alert.alert('Error', 'You must be at least 13 years old to use this app');
-      return;
-    }
+      if (age < 13) {
+        Alert.alert(
+          'Age Requirement', 
+          'You must be at least 13 years old to use this app. Please select a different birthdate.'
+        );
+        return;
+      }
 
-    // Format date as ISO string for storage
-    const birthdateString = birthdate.toISOString();
-    onComplete(birthdateString);
+      if (age > 120) {
+        Alert.alert(
+          'Invalid Date', 
+          'Please select a valid birthdate.'
+        );
+        return;
+      }
+
+      // Format date as ISO string for storage
+      const birthdateString = birthdate.toISOString();
+      console.log('BirthdateSetupScreen Debug - Saving birthdate:', birthdateString);
+      onComplete(birthdateString);
+      
+    } catch (error) {
+      console.error('BirthdateSetupScreen Error - Date processing error:', error);
+      Alert.alert('Error', 'There was an issue processing your birthdate. Please try again.');
+    }
   };
 
   const formatDate = (date: Date) => {
-    return date.toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric'
-    });
+    try {
+      return date.toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric'
+      });
+    } catch (error) {
+      console.error('BirthdateSetupScreen Error - Date formatting error:', error);
+      return 'Invalid Date';
+    }
+  };
+
+  // Get a reasonable default date (18 years ago)
+  const getDefaultDate = (): Date => {
+    const defaultDate = new Date();
+    defaultDate.setFullYear(defaultDate.getFullYear() - 18);
+    return defaultDate;
   };
 
   return (
@@ -141,7 +192,7 @@ export default function BirthdateSetupScreen({ onComplete, onBack }: BirthdateSe
                 </TouchableOpacity>
               </View>
               <DateTimePicker
-                value={birthdate || new Date()}
+                value={birthdate || getDefaultDate()}
                 mode="date"
                 display="spinner"
                 onChange={handleDateChange}
@@ -155,7 +206,7 @@ export default function BirthdateSetupScreen({ onComplete, onBack }: BirthdateSe
       ) : (
         showDatePicker && (
           <DateTimePicker
-            value={birthdate || new Date()}
+            value={birthdate || getDefaultDate()}
             mode="date"
             display="default"
             onChange={handleDateChange}

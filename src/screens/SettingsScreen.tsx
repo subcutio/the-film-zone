@@ -143,12 +143,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onOpenEd
             () => navigation.navigate('DataManagement' as never)
           )}
           {renderSettingItem(
-            'cloud-download-outline',
-            'Import Data',
-            'Import movies from other apps',
-            () => navigation.navigate('DataManagement' as never)
-          )}
-          {renderSettingItem(
             'trash-outline',
             'Clear All Data',
             'Remove all your movie data',
@@ -217,16 +211,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onOpenEd
           )}
         </View>
 
-        {/* Developer Tools */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>DEVELOPER TOOLS</Text>
-          {renderSettingItem(
-            'trash-outline',
-            'Firebase Cleanup',
-            'Remove followers/following data from database',
-            () => navigation.navigate('FirebaseCleanup' as never)
-          )}
-        </View>
+
 
         {/* Legal */}
         <View style={styles.section}>
@@ -245,7 +230,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onOpenEd
           {renderSettingItem(
             'information-circle-outline',
             'App Version',
-            'Movie Vault v1.0.0',
+            'The Film Zone v1.0.0',
             undefined,
             false,
             undefined,

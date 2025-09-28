@@ -22,6 +22,7 @@ interface User {
   profilePicture?: string;
   watchedMovies: any[];
   savedMovies: any[];
+  movieCount: number;
 
   activities: any[];
   followedUsers: string[];
@@ -57,6 +58,11 @@ export const UsersProvider: React.FC<UsersProviderProps> = ({ children }) => {
           const users: User[] = [];
           snapshot.forEach((doc) => {
             const data = doc.data();
+            console.log('UsersContext - Loading user data for:', data.username, {
+              movieCount: data.movieCount,
+              watchedMoviesLength: data.watchedMovies ? data.watchedMovies.length : 0,
+              finalCount: data.movieCount || (data.watchedMovies ? data.watchedMovies.length : 0)
+            });
             users.push({
               uid: doc.id,
               username: data.username || '',
@@ -79,6 +85,7 @@ export const UsersProvider: React.FC<UsersProviderProps> = ({ children }) => {
               profilePicture: data.profilePicture || '',
               watchedMovies: data.watchedMovies || [],
               savedMovies: data.savedMovies || [],
+              movieCount: data.movieCount || (data.watchedMovies ? data.watchedMovies.length : 0),
           
               activities: data.activities || [],
               followedUsers: data.followedUsers || [],
