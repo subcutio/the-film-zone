@@ -13,7 +13,7 @@ import {
   Alert,
   Modal
 } from 'react-native';
-import BottomSheet, { BottomSheetView, BottomSheetTextInput } from '@gorhom/bottom-sheet';
+// BottomSheet removed - using Modal instead
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { auth } from '../config/firebase';
@@ -79,7 +79,7 @@ export const WatchedBottomSheet: React.FC<WatchedBottomSheetProps> = ({
   mode = 'rating',
   movieId,
 }) => {
-  const bottomSheetRef = useRef<BottomSheet>(null);
+  // Removed bottomSheetRef - using Modal instead
   const [watchedWith, setWatchedWith] = useState<string>('');
   const [watchDate, setWatchDate] = useState<Date>(new Date());
   const [taggedFriend, setTaggedFriend] = useState<string>('');
@@ -227,16 +227,7 @@ export const WatchedBottomSheet: React.FC<WatchedBottomSheetProps> = ({
     setComparisonMovie(getCurrentComparisonMovie());
   };
 
-  const snapPoints = useMemo(() => ['85%'], []);
-
-  React.useEffect(() => {
-    if (isVisible && bottomSheetRef.current) {
-      // Small delay to ensure the component is mounted
-      setTimeout(() => {
-      bottomSheetRef.current?.expand();
-      }, 100);
-    }
-  }, [isVisible]);
+  // Removed snapPoints - using Modal instead
 
   React.useEffect(() => {
     if (showComparison && comparisonRound === 1) {
@@ -271,7 +262,6 @@ export const WatchedBottomSheet: React.FC<WatchedBottomSheetProps> = ({
 
   const handleClose = useCallback(() => {
     resetFields();
-    bottomSheetRef.current?.close();
     onClose();
   }, [onClose]);
 
@@ -399,18 +389,14 @@ export const WatchedBottomSheet: React.FC<WatchedBottomSheetProps> = ({
   }
 
   return (
-    <BottomSheet
-        ref={bottomSheetRef}
-        index={0}
-        snapPoints={snapPoints}
-        onClose={handleClose}
-        backgroundStyle={styles.bottomSheetBackground}
-        handleIndicatorStyle={styles.handleIndicator}
-        enablePanDownToClose={false}
-        keyboardBehavior="extend"
-        keyboardBlurBehavior="restore"
+    <Modal
+        visible={isVisible}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={handleClose}
       >
-      <BottomSheetView style={styles.container}>
+      <View style={styles.modalOverlay}>
+        <View style={[styles.container, styles.modalContent]}>
         <KeyboardAvoidingView 
           style={{ flex: 1 }}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -603,7 +589,7 @@ export const WatchedBottomSheet: React.FC<WatchedBottomSheetProps> = ({
                 {watchedWith === 'tag' && (
                   <View style={styles.tagFriendContainer}>
                     <Text style={styles.tagFriendLabel}>Tag a friend:</Text>
-                    <BottomSheetTextInput
+                    <TextInput
                       style={styles.tagFriendInput}
                       placeholder="Enter friend's username..."
                       placeholderTextColor="#666"
@@ -796,17 +782,23 @@ export const WatchedBottomSheet: React.FC<WatchedBottomSheetProps> = ({
 
           </ScrollView>
         </KeyboardAvoidingView>
-      </BottomSheetView>
-    </BottomSheet>
+      </View>
+      </View>
+    </Modal>
   );
 };
 
 const styles = StyleSheet.create({
-  bottomSheetBackground: {
-    backgroundColor: '#0F0F0F',
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    justifyContent: 'flex-end',
   },
-  handleIndicator: {
-    backgroundColor: '#666',
+  modalContent: {
+    backgroundColor: '#0F0F0F',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    maxHeight: '90%',
   },
   container: {
     flex: 1,

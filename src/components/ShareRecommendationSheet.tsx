@@ -1,7 +1,6 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Share, Alert, Linking } from 'react-native';
-import BottomSheet from '@gorhom/bottom-sheet';
-import { BottomSheetView } from '@gorhom/bottom-sheet';
+import { View, Text, TouchableOpacity, StyleSheet, Share, Alert, Linking, Modal } from 'react-native';
+// BottomSheet removed - using Modal instead
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 
@@ -13,8 +12,6 @@ interface ShareRecommendationSheetProps {
   onShare?: (platform: string) => void;
 }
 
-const snapPoints = ['25%'];
-
 export const ShareRecommendationSheet: React.FC<ShareRecommendationSheetProps> = ({
   isVisible,
   onClose,
@@ -22,16 +19,8 @@ export const ShareRecommendationSheet: React.FC<ShareRecommendationSheetProps> =
   recommendationCount = 0,
   onShare,
 }) => {
-  const bottomSheetRef = React.useRef<BottomSheet>(null);
+  // Removed bottomSheetRef - using Modal instead
   const shareMessage = `Just watched "${movieTitle}" and loved it! 🎬✨`;
-
-  React.useEffect(() => {
-    if (isVisible) {
-      bottomSheetRef.current?.expand();
-    } else {
-      bottomSheetRef.current?.close();
-    }
-  }, [isVisible]);
 
   const handleShare = async (platform: string) => {
     if (onShare) onShare(platform);
@@ -60,19 +49,15 @@ export const ShareRecommendationSheet: React.FC<ShareRecommendationSheetProps> =
     { id: 'social', label: 'More', icon: 'share-social', color: '#FFD93D' },
   ];
 
-  if (!isVisible) return null;
-
   return (
-    <BottomSheet
-      ref={bottomSheetRef}
-      index={isVisible ? 1 : -1}
-      snapPoints={snapPoints}
-      onClose={onClose}
-      backgroundStyle={styles.bottomSheetBackground}
-      handleIndicatorStyle={styles.handleIndicator}
-      enablePanDownToClose={true}
+    <Modal
+      visible={isVisible}
+      animationType="slide"
+      transparent={true}
+      onRequestClose={onClose}
     >
-      <BottomSheetView style={styles.container}>
+      <View style={styles.modalOverlay}>
+        <View style={[styles.container, styles.modalContent]}>
         <Text style={styles.title}>Share</Text>
         <View style={styles.optionsRow}>
           {shareOptions.map((option) => (
@@ -88,17 +73,23 @@ export const ShareRecommendationSheet: React.FC<ShareRecommendationSheetProps> =
             </TouchableOpacity>
           ))}
         </View>
-      </BottomSheetView>
-    </BottomSheet>
+      </View>
+      </View>
+    </Modal>
   );
 };
 
 const styles = StyleSheet.create({
-  bottomSheetBackground: {
-    backgroundColor: '#181818',
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    justifyContent: 'flex-end',
   },
-  handleIndicator: {
-    backgroundColor: '#333',
+  modalContent: {
+    backgroundColor: '#181818',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    maxHeight: '90%',
   },
   container: {
     padding: 16,

@@ -58,7 +58,7 @@ export const CreatePostModalContent: React.FC<CreatePostModalContentProps> = ({ 
       
       setSelectedMovie(movieWithDetails);
       setShowMovieSearch(false);
-      // Show the watched bottom sheet immediately after movie selection
+      // Immediately open the bottom sheet to add details
       setShowWatchedBottomSheet(true);
     } catch (error) {
       console.error('Error fetching movie details:', error);
@@ -169,7 +169,8 @@ export const CreatePostModalContent: React.FC<CreatePostModalContentProps> = ({ 
     console.log('CreatePostScreen Debug - Saving movie data:', movieData);
     console.log('CreatePostScreen Debug - Details from bottom sheet:', details);
     
-    addToLibrary(movieData);
+    // Save movie data (async but don't await - let it run in background)
+    addToLibrary(movieData).catch(err => console.error('Error adding to library:', err));
     
     // Only add to social feed as watched activity if there's NO review
     if (!details.recommendations || details.recommendations.trim() === '') {
@@ -187,29 +188,18 @@ export const CreatePostModalContent: React.FC<CreatePostModalContentProps> = ({ 
       console.log('🎬 Social Feed: Added watched activity to friends feed!');
     }
     
-    // Create post for feed
-    const newPost = {
-      id: Date.now().toString(),
-      user: currentUser,
-      movie: selectedMovie,
-      content: details.recommendations || '',
-      timestamp: new Date().toISOString(),
-      likes: 0,
-      retweets: 0,
-      replies: 0,
-      bookmarks: 0,
-      isLiked: false,
-      isRetweeted: false,
-      isBookmarked: false,
-      spoiler: false,
-      rating: details.reviewRating || details.wouldRecommend || null,
-    };
+    // Close bottom sheet first
+    setShowWatchedBottomSheet(false);
     
-         onPost(newPost);
-     setShowWatchedBottomSheet(false);
+    // Reset state
      setSelectedMovie(null);
      setRating(undefined);
+    
+    // Close modal directly after a brief delay to ensure bottom sheet closes first
+    // Don't call onPost to avoid double-close issues
+    setTimeout(() => {
      onClose();
+    }, 300);
   };
 
   return (
@@ -220,17 +210,7 @@ export const CreatePostModalContent: React.FC<CreatePostModalContentProps> = ({ 
           <Ionicons name="close" size={28} color="#fff" />
         </TouchableOpacity>
         <Text style={styles.headerBarTitle}>Log</Text>
-        <TouchableOpacity
-          style={styles.postButton}
-          onPress={() => {
-            if (selectedMovie) {
-              setShowWatchedBottomSheet(true);
-            }
-          }}
-          disabled={!selectedMovie}
-        >
-          <Text style={[styles.postButtonText, !selectedMovie && { color: '#888' }]}>Done</Text>
-        </TouchableOpacity>
+        <View style={{ width: 60 }} />
       </View>
       
       <ScrollView 
@@ -265,21 +245,17 @@ export const CreatePostModalContent: React.FC<CreatePostModalContentProps> = ({ 
                   </TouchableOpacity>
                 </View>
               ) : (
-                <TouchableOpacity style={styles.addTitleRow} onPress={handleSelectMovie}>
-                  <Ionicons name="add" size={24} color="#888" style={{ marginRight: 12 }} />
+                <TouchableOpacity 
+                  style={styles.addTitleRow} 
+                  onPress={handleSelectMovie}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons name="add-circle-outline" size={24} color="#888" style={{ marginRight: 8 }} />
                   <Text style={styles.addTitleText}>Add title</Text>
                 </TouchableOpacity>
               )}
             </View>
 
-            {/* Instructions */}
-            {selectedMovie && (
-              <View style={styles.instructionsContainer}>
-                <Text style={styles.instructionsText}>
-                  Tap "Done" to add details about your watch
-                </Text>
-              </View>
-            )}
 
           </View>
         </KeyboardAvoidingView>
@@ -406,18 +382,21 @@ const styles = StyleSheet.create({
   addTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     marginHorizontal: 16,
+    marginTop: 20,
     marginBottom: 16,
-    paddingVertical: 16,
+    paddingVertical: 20,
     paddingHorizontal: 16,
     borderRadius: 12,
-    backgroundColor: '#111',
-    borderWidth: 1,
+    backgroundColor: '#1a1a1a',
+    borderWidth: 1.5,
     borderColor: '#333',
+    borderStyle: 'dashed',
   },
   addTitleText: {
-    color: '#fff',
-    fontWeight: '600',
+    color: '#888',
+    fontWeight: '500',
     fontSize: 16,
   },
   stampRow: {

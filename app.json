@@ -18,7 +18,9 @@
       "bundleIdentifier": "com.yourcompany.thefilmzone",
       "buildNumber": "1"
     },
-    "plugins": [],
+    "plugins": [
+      "expo-asset"
+    ],
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",

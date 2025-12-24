@@ -9,8 +9,9 @@ import {
   KeyboardAvoidingView, 
   Platform,
   Image,
+  Modal,
 } from 'react-native';
-import BottomSheet, { BottomSheetView, BottomSheetTextInput } from '@gorhom/bottom-sheet';
+// BottomSheet removed - using Modal instead
 import { Ionicons } from '@expo/vector-icons';
 
 interface SavedBottomSheetProps {
@@ -87,7 +88,7 @@ export const SavedBottomSheet: React.FC<SavedBottomSheetProps> = ({
   movieTitle,
   moviePoster,
 }) => {
-  const bottomSheetRef = useRef<BottomSheet>(null);
+  // Removed bottomSheetRef - using Modal instead
   const [selectedList, setSelectedList] = useState<string>('watchlist');
   const [priority, setPriority] = useState<'high' | 'medium' | 'low' | null>(null);
   const [note, setNote] = useState<string>('');
@@ -99,8 +100,6 @@ export const SavedBottomSheet: React.FC<SavedBottomSheetProps> = ({
 
   const [showCustomList, setShowCustomList] = useState(false);
   const [customListName, setCustomListName] = useState<string>('');
-
-  const snapPoints = useMemo(() => ['100%'], []);
 
   const resetFields = () => {
     setSelectedList('watchlist');
@@ -161,23 +160,15 @@ export const SavedBottomSheet: React.FC<SavedBottomSheetProps> = ({
     );
   };
 
-  if (!isVisible) {
-    return null;
-  }
-
   return (
-    <BottomSheet
-      ref={bottomSheetRef}
-      index={0}
-      snapPoints={snapPoints}
-      onClose={handleClose}
-      backgroundStyle={styles.bottomSheetBackground}
-      handleIndicatorStyle={styles.handleIndicator}
-      enablePanDownToClose={false}
-      keyboardBehavior="extend"
-      keyboardBlurBehavior="restore"
+    <Modal
+      visible={isVisible}
+      animationType="slide"
+      transparent={true}
+      onRequestClose={handleClose}
     >
-      <BottomSheetView style={styles.container}>
+      <View style={styles.modalOverlay}>
+        <View style={[styles.container, styles.modalContent]}>
         <KeyboardAvoidingView 
           style={{ flex: 1 }}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -242,7 +233,7 @@ export const SavedBottomSheet: React.FC<SavedBottomSheetProps> = ({
               {showCustomList && (
                 <View style={styles.customListContainer}>
                   <Text style={styles.customListLabel}>List name:</Text>
-                  <BottomSheetTextInput
+                  <TextInput
                     style={styles.customListInput}
                     placeholder="Enter list name..."
                     placeholderTextColor="#666"
@@ -317,7 +308,7 @@ export const SavedBottomSheet: React.FC<SavedBottomSheetProps> = ({
             {/* Note Section */}
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Add a note (optional)</Text>
-              <BottomSheetTextInput
+              <TextInput
                 style={styles.noteInput}
                 placeholder="Why do you want to watch this? Any reminders?"
                 placeholderTextColor="#666"
@@ -339,17 +330,23 @@ export const SavedBottomSheet: React.FC<SavedBottomSheetProps> = ({
             </View>
           </ScrollView>
         </KeyboardAvoidingView>
-      </BottomSheetView>
-    </BottomSheet>
+      </View>
+      </View>
+    </Modal>
   );
 };
 
 const styles = StyleSheet.create({
-  bottomSheetBackground: {
-    backgroundColor: '#0F0F0F',
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    justifyContent: 'flex-end',
   },
-  handleIndicator: {
-    backgroundColor: '#666',
+  modalContent: {
+    backgroundColor: '#0F0F0F',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    maxHeight: '90%',
   },
   container: {
     flex: 1,

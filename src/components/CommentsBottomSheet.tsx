@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useRef, useEffect, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, Image, TouchableOpacity, TextInput, KeyboardAvoidingView, Platform, Alert } from 'react-native';
-import BottomSheet, { BottomSheetView, BottomSheetTextInput } from '@gorhom/bottom-sheet';
+import { View, Text, StyleSheet, FlatList, Image, TouchableOpacity, TextInput, KeyboardAvoidingView, Platform, Alert, Modal } from 'react-native';
+// BottomSheet removed - using Modal instead
 import { Ionicons } from '@expo/vector-icons';
 import { MoviePost } from '../types';
 import { useUserProfile } from '../context/UserProfileContext';
@@ -25,7 +25,7 @@ export const CommentsBottomSheet: React.FC<CommentsBottomSheetProps> = ({
   onClose,
   post,
 }) => {
-  const bottomSheetRef = useRef<BottomSheet>(null);
+  // Removed bottomSheetRef - using Modal instead
   const { userProfile } = useUserProfile();
   const { addToLibrary, addReview, addComment: addCommentToLibrary, removeComment: removeCommentFromLibrary, library, setWatchStatus, updateMovieRating } = useLibrary();
   const [comments, setComments] = useState<FirebaseComment[]>([]);
@@ -77,18 +77,9 @@ export const CommentsBottomSheet: React.FC<CommentsBottomSheetProps> = ({
     }
   }, [userProfile]);
 
-  const snapPoints = useMemo(() => ['25%', '50%', '90%'], []);
-
-  useEffect(() => {
-    if (isVisible) {
-      bottomSheetRef.current?.expand();
-    } else {
-      bottomSheetRef.current?.close();
-    }
-  }, [isVisible]);
+  // Removed snapPoints - using Modal instead
 
   const handleClose = useCallback(() => {
-    bottomSheetRef.current?.close();
     onClose();
   }, [onClose]);
 
@@ -226,15 +217,14 @@ export const CommentsBottomSheet: React.FC<CommentsBottomSheetProps> = ({
   );
 
   return (
-    <BottomSheet
-      ref={bottomSheetRef}
-      index={isVisible ? 1 : -1}
-      snapPoints={snapPoints}
-      onClose={handleClose}
-      backgroundStyle={styles.bottomSheetBackground}
-      handleIndicatorStyle={styles.handleIndicator}
+    <Modal
+      visible={isVisible}
+      animationType="slide"
+      transparent={true}
+      onRequestClose={handleClose}
     >
-      <BottomSheetView style={styles.container}>
+      <View style={styles.modalOverlay}>
+        <View style={[styles.container, styles.modalContent]}>
         <View style={styles.header}>
           <Text style={styles.headerTitle}>Comments</Text>
           <TouchableOpacity onPress={handleClose} style={styles.closeButton}>
@@ -272,17 +262,23 @@ export const CommentsBottomSheet: React.FC<CommentsBottomSheetProps> = ({
             <Ionicons name="send" size={20} color={replyText.trim() ? '#fff' : '#666'} />
           </TouchableOpacity>
         </KeyboardAvoidingView>
-      </BottomSheetView>
-    </BottomSheet>
+      </View>
+      </View>
+    </Modal>
   );
 };
 
 const styles = StyleSheet.create({
-  bottomSheetBackground: {
-    backgroundColor: '#000',
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    justifyContent: 'flex-end',
   },
-  handleIndicator: {
-    backgroundColor: '#666',
+  modalContent: {
+    backgroundColor: '#000',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    maxHeight: '90%',
   },
   container: {
     flex: 1,

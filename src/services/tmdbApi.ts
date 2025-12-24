@@ -307,6 +307,13 @@ export const getMovieDetails = async (movieId: string) => {
       spokenLanguages: movie.spoken_languages?.map((lang: any) => lang.english_name) || [],
       backdrop: getImageUrl(movie.backdrop_path, IMAGE_SIZES.backdrop.large),
       poster: getImageUrl(movie.poster_path, IMAGE_SIZES.poster.large),
+      // Collection/Franchise data
+      belongsToCollection: movie.belongs_to_collection ? {
+        id: movie.belongs_to_collection.id,
+        name: movie.belongs_to_collection.name,
+        poster: getImageUrl(movie.belongs_to_collection.poster_path, IMAGE_SIZES.poster.medium),
+        backdrop: getImageUrl(movie.belongs_to_collection.backdrop_path, IMAGE_SIZES.backdrop.large),
+      } : null,
       // Technical Details
       originalLanguage: movie.original_language,
       productionCountries: movie.production_countries?.map((country: any) => country.name) || [],
@@ -333,6 +340,37 @@ export const getMovieDetails = async (movieId: string) => {
     };
   } catch (error) {
     console.error('Error getting movie details:', error);
+    throw error;
+  }
+};
+
+// Get collection details (all movies in a franchise/collection)
+export const getCollectionDetails = async (collectionId: number) => {
+  try {
+    const response = await tmdbApi.get(`/collection/${collectionId}`);
+    const collection = response.data;
+    
+    // Format all movies in the collection
+    const collectionMovies = (collection.parts || []).map((movie: any) => ({
+      ...formatMovie(movie),
+      director: '', // Would need separate call for director
+    }));
+    
+    return {
+      id: collection.id,
+      name: collection.name,
+      overview: collection.overview,
+      poster: getImageUrl(collection.poster_path, IMAGE_SIZES.poster.large),
+      backdrop: getImageUrl(collection.backdrop_path, IMAGE_SIZES.backdrop.large),
+      movies: collectionMovies.sort((a: any, b: any) => {
+        // Sort by release date
+        const dateA = a.releaseDate ? new Date(a.releaseDate).getTime() : 0;
+        const dateB = b.releaseDate ? new Date(b.releaseDate).getTime() : 0;
+        return dateA - dateB;
+      }),
+    };
+  } catch (error) {
+    console.error('Error getting collection details:', error);
     throw error;
   }
 };
@@ -602,28 +640,93 @@ export const getPopularMovies = async (page: number = 1) => {
       params: { page },
     });
 
+    // Get director information for each movie
+    const moviesWithDirectors = await Promise.all(
+      response.data.results.slice(0, 18).map(async (movie: any) => {
+        try {
+          const detailsResponse = await tmdbApi.get(`/movie/${movie.id}`, {
+            params: {
+              append_to_response: 'credits',
+            },
+          });
+          
+          const director = detailsResponse.data.credits?.crew?.find((person: any) => person.job === 'Director');
     return {
-      movies: response.data.results.map(formatMovie),
-      totalPages: response.data.total_pages,
-      totalResults: response.data.total_results,
+            ...formatMovie(movie),
+            director: director?.name || 'Unknown Director',
     };
   } catch (error) {
-    console.error('Error getting popular movies:', error);
+          console.error(`Error fetching director for movie ${movie.id}:`, error);
+          return {
+            ...formatMovie(movie),
+            director: 'Unknown Director',
+          };
+        }
+      })
+    );
+
+    return {
+      movies: moviesWithDirectors,
+      totalPages: page1Response.data.total_pages,
+      totalResults: page1Response.data.total_results,
+    };
+  } catch (error) {
+    console.error('Error getting top rated movies:', error);
     throw error;
   }
 };
 
 // Get top rated movies
-export const getTopRatedMovies = async (page: number = 1) => {
+export const getTopRatedMovies = async (page: number = 1, customPage1?: number, customPage2?: number, customPage3?: number) => {
   try {
-    const response = await tmdbApi.get('/movie/top_rated', {
-      params: { page },
-    });
+    // Fetch 3 pages to get 60 movies (20 per page)
+    // Use custom pages if provided, otherwise use sequential pages starting from 'page'
+    const page1 = customPage1 || page;
+    const page2 = customPage2 || (page + 1);
+    const page3 = customPage3 || (page + 2);
+    
+    const [page1Response, page2Response, page3Response] = await Promise.all([
+      tmdbApi.get('/movie/top_rated', { params: { page: page1 } }),
+      tmdbApi.get('/movie/top_rated', { params: { page: page2 } }),
+      tmdbApi.get('/movie/top_rated', { params: { page: page3 } }),
+    ]);
+
+    // Combine results from all pages
+    const allMovies = [
+      ...page1Response.data.results,
+      ...page2Response.data.results,
+      ...page3Response.data.results
+    ].slice(0, 60);
+
+    // Get director information for each movie (limit to 60 for performance)
+    const moviesWithDirectors = await Promise.all(
+      allMovies.slice(0, 60).map(async (movie: any) => {
+        try {
+          const detailsResponse = await tmdbApi.get(`/movie/${movie.id}`, {
+            params: {
+              append_to_response: 'credits',
+            },
+          });
+          
+          const director = detailsResponse.data.credits?.crew?.find((person: any) => person.job === 'Director');
+    return {
+            ...formatMovie(movie),
+            director: director?.name || 'Unknown Director',
+          };
+        } catch (error) {
+          console.error(`Error fetching director for movie ${movie.id}:`, error);
+          return {
+            ...formatMovie(movie),
+            director: 'Unknown Director',
+          };
+        }
+      })
+    );
 
     return {
-      movies: response.data.results.map(formatMovie),
-      totalPages: response.data.total_pages,
-      totalResults: response.data.total_results,
+      movies: moviesWithDirectors,
+      totalPages: page1Response.data.total_pages,
+      totalResults: page1Response.data.total_results,
     };
   } catch (error) {
     console.error('Error getting top rated movies:', error);
@@ -638,13 +741,99 @@ export const getUpcomingMovies = async (page: number = 1) => {
       params: { page },
     });
 
+    // Get director information for each movie
+    const moviesWithDirectors = await Promise.all(
+      response.data.results.map(async (movie: any) => {
+        try {
+          const detailsResponse = await tmdbApi.get(`/movie/${movie.id}`, {
+            params: {
+              append_to_response: 'credits',
+            },
+          });
+          
+          const director = detailsResponse.data.credits?.crew?.find((person: any) => person.job === 'Director');
+          const directorName = director?.name?.trim();
+          const formattedMovie = formatMovie(movie);
     return {
-      movies: response.data.results.map(formatMovie),
+            ...formattedMovie,
+            director: directorName || 'Unknown Director',
+          };
+        } catch (error) {
+          console.error(`Error fetching director for movie ${movie.id}:`, error);
+          const formattedMovie = formatMovie(movie);
+          return {
+            ...formattedMovie,
+            director: 'Unknown Director',
+          };
+        }
+      })
+    );
+
+    return {
+      movies: moviesWithDirectors,
       totalPages: response.data.total_pages,
       totalResults: response.data.total_results,
     };
   } catch (error) {
     console.error('Error getting upcoming movies:', error);
+    throw error;
+  }
+};
+
+// Get this year's best movies (highest rated from current year)
+export const getThisYearsBestMovies = async (page: number = 1) => {
+  try {
+    const currentYear = new Date().getFullYear();
+    const yearStart = `${currentYear}-01-01`;
+    const yearEnd = `${currentYear}-12-31`;
+    
+    const response = await tmdbApi.get('/discover/movie', {
+      params: {
+        page,
+        sort_by: 'vote_average.desc',
+        'primary_release_date.gte': yearStart,
+        'primary_release_date.lte': yearEnd,
+        'vote_count.gte': 100, // Minimum vote count to ensure quality
+        include_adult: false,
+        include_video: false,
+      },
+    });
+
+    // Get director information for each movie
+    const moviesWithDirectors = await Promise.all(
+      response.data.results.map(async (movie: any) => {
+        try {
+          const detailsResponse = await tmdbApi.get(`/movie/${movie.id}`, {
+            params: {
+              append_to_response: 'credits',
+            },
+          });
+          
+          const director = detailsResponse.data.credits?.crew?.find((person: any) => person.job === 'Director');
+          const directorName = director?.name?.trim();
+          const formattedMovie = formatMovie(movie);
+          return {
+            ...formattedMovie,
+            director: directorName || 'Unknown Director',
+          };
+        } catch (error) {
+          console.error(`Error fetching director for movie ${movie.id}:`, error);
+          const formattedMovie = formatMovie(movie);
+          return {
+            ...formattedMovie,
+            director: 'Unknown Director',
+          };
+        }
+      })
+    );
+
+    return {
+      movies: moviesWithDirectors,
+      totalPages: response.data.total_pages,
+      totalResults: response.data.total_results,
+    };
+  } catch (error) {
+    console.error('Error getting this year\'s best movies:', error);
     throw error;
   }
 };
@@ -1156,8 +1345,33 @@ export const getMostWatchedMovies = async (page: number = 1) => {
       },
     });
 
+    // Get director information for each movie
+    const moviesWithDirectors = await Promise.all(
+      response.data.results.slice(0, 18).map(async (movie: any) => {
+        try {
+          const detailsResponse = await tmdbApi.get(`/movie/${movie.id}`, {
+            params: {
+              append_to_response: 'credits',
+            },
+          });
+          
+          const director = detailsResponse.data.credits?.crew?.find((person: any) => person.job === 'Director');
     return {
-      movies: response.data.results.map(formatMovie),
+            ...formatMovie(movie),
+            director: director?.name || 'Unknown Director',
+          };
+        } catch (error) {
+          console.error(`Error fetching director for movie ${movie.id}:`, error);
+          return {
+            ...formatMovie(movie),
+            director: 'Unknown Director',
+          };
+        }
+      })
+    );
+
+    return {
+      movies: moviesWithDirectors,
       totalPages: response.data.total_pages,
       totalResults: response.data.total_results,
     };

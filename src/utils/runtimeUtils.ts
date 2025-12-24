@@ -111,3 +111,19 @@ export const runtimeToMinutes = (runtime: string | number | undefined): number =
   
   return 0;
 }; 
+
+// Helper function to format runtime for storage (ensures it's in a parseable format)
+export const formatRuntimeForStorage = (runtime: string | number | undefined): string | number => {
+  // If it's already a number, keep it as a number (runtimeToMinutes handles numbers)
+  if (typeof runtime === 'number') {
+    return runtime;
+  }
+  
+  // If it's a string and not empty, return it (runtimeToMinutes can parse it)
+  if (typeof runtime === 'string' && runtime.trim() !== '') {
+    return runtime;
+  }
+  
+  // If it's missing or empty, return empty string (will be 0 in calculations)
+  return '';
+}; 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   View,
   Text,
@@ -12,7 +12,9 @@ import {
   Keyboard,
   Alert,
   Modal,
+  Animated,
 } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
@@ -27,7 +29,7 @@ import { useLibrary } from '../context/LibraryContext';
 import { useUserProfile } from '../context/UserProfileContext';
 import { useScreenTracking, useMovieTracking, useShareTracking } from '../hooks/useAnalytics';
 
-import { getMovieWatchProviders } from '../services/tmdbApi';
+import { getMovieWatchProviders, getCollectionDetails, getSimilarMovies } from '../services/tmdbApi';
 import Svg, { Circle } from 'react-native-svg';
 import { mockMovieActivityPosts, mockUsers } from '../utils/mockData';
 import { addUserReview, addUserWatched, addUserSaved } from './FeedScreen';
@@ -47,6 +49,7 @@ interface MovieDetailsScreenProps {
   onBack?: () => void;
   onAddUserAction?: (action: any) => void;
   onPressPerson?: (person: any) => void;
+  onPressMovie?: (movie: Movie) => void;
 }
 
 const mockUser = {
@@ -59,7 +62,7 @@ const mockUser = {
   followingCount: 50,
 };
 
-const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, onAddUserAction, onPressPerson }) => {
+const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, onAddUserAction, onPressPerson, onPressMovie }) => {
   const { movieId } = route.params;
   const navigation = useNavigation();
   const { data: movie, loading, error } = useMovieDetails(movieId);
@@ -76,6 +79,11 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
   const { addToLibrary, removeFromLibrary, toggleWatched, library, addReview, reviews } = useLibrary();
 
   const [watchProviders, setWatchProviders] = useState<any>(null);
+  const [collectionMovies, setCollectionMovies] = useState<Movie[]>([]);
+  const [collectionLoading, setCollectionLoading] = useState(false);
+  const [similarMovies, setSimilarMovies] = useState<Movie[]>([]);
+  const [similarMoviesLoading, setSimilarMoviesLoading] = useState(false);
+  const [showSimilarMovies, setShowSimilarMovies] = useState(false);
 
   // Analytics hooks
   useScreenTracking('MovieDetails');
@@ -87,6 +95,351 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
   const [isSaved, setIsSaved] = useState(false);
   const [isShared, setIsShared] = useState(false);
 
+  // Double-tap functionality
+  const lastTapRef = useRef<number | null>(null);
+  const tapTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const isMountedRef = useRef(true);
+  const [doubleTapAnimation, setDoubleTapAnimation] = useState<{
+    visible: boolean;
+    movieId: string;
+    isWatching: boolean;
+  } | null>(null);
+  const doubleTapAnimValue = useRef(new Animated.Value(0)).current;
+  
+  // Collection movie double-tap tracking
+  const collectionLastTapRef = useRef<Map<string, number>>(new Map());
+  const collectionTapTimeoutRef = useRef<Map<string, NodeJS.Timeout>>(new Map());
+  const [collectionDoubleTapAnimation, setCollectionDoubleTapAnimation] = useState<{
+    visible: boolean;
+    movieId: string;
+    isWatching: boolean;
+  } | null>(null);
+  const collectionDoubleTapAnimValue = useRef(new Animated.Value(0)).current;
+
+  // Trigger Instagram-style double-tap animation
+  const triggerDoubleTapAnimation = (isWatching: boolean) => {
+    if (!movie) return;
+    
+    setDoubleTapAnimation({
+      visible: true,
+      movieId: movie.id.toString(),
+      isWatching,
+    });
+    
+    doubleTapAnimValue.setValue(0);
+    
+    // Animate: scale up then fade out (Instagram-style)
+    Animated.sequence([
+      Animated.spring(doubleTapAnimValue, {
+        toValue: 1,
+        tension: 50,
+        friction: 7,
+        useNativeDriver: true,
+      }),
+      Animated.timing(doubleTapAnimValue, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: true,
+      }),
+    ]).start(() => {
+      setDoubleTapAnimation(null);
+    });
+  };
+
+  // Handle double-tap on poster
+  const handlePosterDoubleTap = () => {
+    if (!movie) return;
+    
+    try {
+      const now = Date.now();
+      const lastTap = lastTapRef.current;
+      const DOUBLE_TAP_DELAY = 300;
+
+      if (lastTap && (now - lastTap) < DOUBLE_TAP_DELAY) {
+        // Double tap detected
+        if (tapTimeoutRef.current) {
+          clearTimeout(tapTimeoutRef.current);
+          tapTimeoutRef.current = null;
+        }
+
+        const currentlyWatched = isWatched;
+        
+        if (currentlyWatched) {
+          // Unwatch: remove from library
+          removeFromLibrary(movieId).catch((error) => {
+            console.error('Error removing from library:', error);
+          });
+          setIsWatched(false);
+          triggerDoubleTapAnimation(false);
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        } else {
+          // Check if movie already exists in library
+          const existingMovie = library.find(m => m.id === movieId);
+          
+          if (existingMovie) {
+            // Movie already exists - just update it to watched
+            // Don't add duplicate, just update state
+            setIsWatched(true);
+            setIsSaved(false);
+            triggerDoubleTapAnimation(true);
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+          } else {
+            // Watch: add to library as watched with "No Date"
+            // Extract year properly
+            let yearValue = '';
+            if (movie.year) {
+              yearValue = movie.year.toString();
+            } else if (movie.release_date) {
+              yearValue = movie.release_date.slice(0, 4);
+            } else {
+              yearValue = 'N/A';
+            }
+
+            // Format runtime properly - keep numbers as numbers, format strings
+            const { formatRuntimeForStorage } = require('../utils/runtimeUtils');
+            let formattedRuntime: string | number = formatRuntimeForStorage(movie.runtime);
+            
+            // If runtime is missing, fetch it asynchronously and update the library entry
+            const addMovieToLibrary = async () => {
+              // If runtime is missing, try to fetch it
+              if (!formattedRuntime || formattedRuntime === '') {
+                try {
+                  const { getMovieDetails } = require('../services/tmdbApi');
+                  const movieDetails = await getMovieDetails(movie.id.toString());
+                  formattedRuntime = formatRuntimeForStorage(movieDetails.runtime);
+                } catch (error) {
+                  console.error('Error fetching runtime for movie:', error);
+                  // Keep empty string if fetch fails
+                }
+              }
+              
+              // Add to library as watched (no date) - same format as FeedScreen
+              const movieToAdd = {
+                id: movie.id.toString(),
+                title: movie.title || '',
+                year: parseInt(yearValue) || 0,
+                director: movie.director || '',
+                poster: movie.poster || (movie.poster_path ? `https://image.tmdb.org/t/p/w500${movie.poster_path}` : '') || '',
+                genre: Array.isArray(movie.genre) ? movie.genre.join(', ') : (movie.genre || ''),
+                runtime: formattedRuntime,
+                dateAdded: new Date().toISOString(),
+                isWatched: true,
+                watchStatus: 'watched' as const,
+                watchedDates: ['No Date'], // No date for double-tap quick log
+              };
+              
+              if (isMountedRef.current) {
+                addToLibrary(movieToAdd).catch((error) => {
+                  console.error('Error adding to library:', error);
+                });
+              }
+            };
+            
+            // Update state first (synchronously)
+            if (isMountedRef.current) {
+              setIsWatched(true);
+              setIsSaved(false); // Remove from saved if it was saved
+              triggerDoubleTapAnimation(true);
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+            }
+            
+            // Update state first (synchronously)
+            if (isMountedRef.current) {
+              setIsWatched(true);
+              setIsSaved(false); // Remove from saved if it was saved
+              triggerDoubleTapAnimation(true);
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+            }
+            
+            // Use setTimeout to defer the async operation and prevent state updates after unmount
+            setTimeout(() => {
+              if (isMountedRef.current) {
+                addMovieToLibrary();
+              }
+            }, 0);
+          }
+        }
+
+        lastTapRef.current = null;
+      } else {
+        // Single tap - wait to see if it's a double tap
+        lastTapRef.current = now;
+        tapTimeoutRef.current = setTimeout(() => {
+          lastTapRef.current = null;
+        }, DOUBLE_TAP_DELAY);
+      }
+    } catch (error) {
+      console.error('Error in handlePosterDoubleTap:', error);
+      // Don't crash the app, just log the error
+    }
+  };
+
+  // Collection movie navigation timeout refs
+  const collectionNavigationTimeoutRef = useRef<Map<string, NodeJS.Timeout>>(new Map());
+  
+  // Handle double-tap on collection movie poster
+  const handleCollectionMovieDoubleTap = (collectionMovie: any, shouldNavigate: boolean = false) => {
+    try {
+      const now = Date.now();
+      const movieId = collectionMovie.id.toString();
+      const lastTap = collectionLastTapRef.current.get(movieId);
+      const DOUBLE_TAP_DELAY = 300;
+
+      if (lastTap && (now - lastTap) < DOUBLE_TAP_DELAY) {
+        // Double tap detected - cancel navigation
+        const navTimeout = collectionNavigationTimeoutRef.current.get(movieId);
+        if (navTimeout) {
+          clearTimeout(navTimeout);
+          collectionNavigationTimeoutRef.current.delete(movieId);
+        }
+        
+        const existingTimeout = collectionTapTimeoutRef.current.get(movieId);
+        if (existingTimeout) {
+          clearTimeout(existingTimeout);
+          collectionTapTimeoutRef.current.delete(movieId);
+        }
+
+        const savedMovie = library.find(m => m.id === movieId);
+        const currentlyWatched = Boolean(savedMovie?.isWatched);
+        
+        if (currentlyWatched) {
+          // Unwatch: remove from library
+          removeFromLibrary(movieId).catch((error) => {
+            console.error('Error removing from library:', error);
+          });
+          triggerCollectionDoubleTapAnimation(movieId, false);
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        } else {
+          // Check if movie already exists in library
+          const existingMovie = library.find(m => m.id === movieId);
+          
+          if (existingMovie) {
+            // Movie already exists - just update it to watched
+            triggerCollectionDoubleTapAnimation(movieId, true);
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+          } else {
+            // Watch: add to library as watched with "No Date"
+            // Convert genre to string format (handle array or string)
+            let genreString = '';
+            if (Array.isArray(collectionMovie.genre)) {
+              // If it's an array, convert to comma-separated string
+              // Note: collectionMovie.genre might be genre_ids (numbers) or genre names (strings)
+              genreString = collectionMovie.genre
+                .map((g: any) => typeof g === 'string' ? g : String(g))
+                .join(', ');
+            } else if (typeof collectionMovie.genre === 'string') {
+              genreString = collectionMovie.genre;
+            }
+            
+            // Format runtime properly - keep numbers as numbers, format strings
+            const { formatRuntimeForStorage } = require('../utils/runtimeUtils');
+            let formattedRuntime: string | number = formatRuntimeForStorage(collectionMovie.runtime);
+            
+            // If runtime is missing, fetch it asynchronously and update the library entry
+            const addCollectionMovieToLibrary = async () => {
+              // If runtime is missing, try to fetch it
+              if (!formattedRuntime || formattedRuntime === '') {
+                try {
+                  const { getMovieDetails } = require('../services/tmdbApi');
+                  const movieDetails = await getMovieDetails(movieId);
+                  formattedRuntime = formatRuntimeForStorage(movieDetails.runtime);
+                } catch (error) {
+                  console.error('Error fetching runtime for collection movie:', error);
+                  // Keep empty string if fetch fails
+                }
+              }
+              
+              const movieToAdd = {
+                id: movieId,
+                title: collectionMovie.title || '',
+                year: collectionMovie.year || 0,
+                director: collectionMovie.director || '',
+                poster: collectionMovie.poster || '',
+                genre: genreString,
+                runtime: formattedRuntime,
+                dateAdded: new Date().toISOString(),
+                isWatched: true,
+                watchStatus: 'watched' as const,
+                watchedDates: ['No Date'], // No date for double-tap quick log
+              };
+              
+              if (isMountedRef.current) {
+                addToLibrary(movieToAdd).catch((error) => {
+                  console.error('Error adding to library:', error);
+                });
+              }
+            };
+
+            // Update state first (synchronously)
+            if (isMountedRef.current) {
+              triggerCollectionDoubleTapAnimation(movieId, true);
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+            }
+            
+            // Use setTimeout to defer the async operation and prevent state updates after unmount
+            setTimeout(() => {
+              if (isMountedRef.current) {
+                addCollectionMovieToLibrary();
+              }
+            }, 0);
+          }
+        }
+
+        collectionLastTapRef.current.delete(movieId);
+      } else {
+        // Single tap - wait to see if it's a double tap
+        collectionLastTapRef.current.set(movieId, now);
+        const timeout = setTimeout(() => {
+          collectionLastTapRef.current.delete(movieId);
+        }, DOUBLE_TAP_DELAY);
+        collectionTapTimeoutRef.current.set(movieId, timeout);
+        
+        // If shouldNavigate is true, set up navigation after delay
+        if (shouldNavigate && onPressMovie) {
+          const navTimeout = setTimeout(() => {
+            const stillLastTap = collectionLastTapRef.current.get(movieId);
+            if (!stillLastTap) {
+              // No double-tap detected, proceed with navigation
+              onPressMovie(collectionMovie);
+            }
+            collectionNavigationTimeoutRef.current.delete(movieId);
+          }, DOUBLE_TAP_DELAY + 50);
+          collectionNavigationTimeoutRef.current.set(movieId, navTimeout);
+        }
+      }
+    } catch (error) {
+      console.error('Error in handleCollectionMovieDoubleTap:', error);
+    }
+  };
+
+  // Trigger Instagram-style double-tap animation for collection movies
+  const triggerCollectionDoubleTapAnimation = (movieId: string, isWatching: boolean) => {
+    setCollectionDoubleTapAnimation({
+      visible: true,
+      movieId,
+      isWatching,
+    });
+    
+    collectionDoubleTapAnimValue.setValue(0);
+    
+    // Animate: scale up then fade out (Instagram-style)
+    Animated.sequence([
+      Animated.spring(collectionDoubleTapAnimValue, {
+        toValue: 1,
+        tension: 50,
+        friction: 7,
+        useNativeDriver: true,
+      }),
+      Animated.timing(collectionDoubleTapAnimValue, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: true,
+      }),
+    ]).start(() => {
+      setCollectionDoubleTapAnimation(null);
+    });
+  };
+
   // Check if movie is already in library and watched
   const savedMovie = library.find(m => m.id === movieId);
   const isWatchedFromLibrary = Boolean(savedMovie?.isWatched);
@@ -97,6 +450,47 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
     setIsWatched(isWatchedFromLibrary);
     setIsSaved(isSavedFromLibrary);
   }, [isWatchedFromLibrary, isSavedFromLibrary]);
+
+  // Cleanup timeouts on unmount
+  React.useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (tapTimeoutRef.current) {
+        clearTimeout(tapTimeoutRef.current);
+      }
+      // Cleanup collection tap timeouts
+      collectionTapTimeoutRef.current.forEach((timeout) => {
+        clearTimeout(timeout);
+      });
+      collectionTapTimeoutRef.current.clear();
+      // Cleanup collection navigation timeouts
+      collectionNavigationTimeoutRef.current.forEach((timeout) => {
+        clearTimeout(timeout);
+      });
+      collectionNavigationTimeoutRef.current.clear();
+    };
+  }, []);
+
+  // Fetch collection movies if movie belongs to a collection
+  React.useEffect(() => {
+    if (movie?.belongsToCollection?.id) {
+      setCollectionLoading(true);
+      getCollectionDetails(movie.belongsToCollection.id)
+        .then((collection) => {
+          // Filter out the current movie from the collection
+          const otherMovies = collection.movies.filter((m: Movie) => m.id !== movie.id);
+          setCollectionMovies(otherMovies);
+          setCollectionLoading(false);
+        })
+        .catch((error) => {
+          console.error('Error fetching collection:', error);
+          setCollectionLoading(false);
+        });
+    } else {
+      setCollectionMovies([]);
+    }
+  }, [movie?.belongsToCollection?.id, movie?.id]);
 
   // Check if user has already reviewed this movie
   const userReview = reviews.find(r => r.movieId === movieId);
@@ -438,6 +832,52 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
     setShowShareOptions(true);
   };
 
+  const handleMorePress = async () => {
+    if (!movie) return;
+    
+    // Toggle the similar movies section
+    const newShowState = !showSimilarMovies;
+    setShowSimilarMovies(newShowState);
+    
+    // If we're showing and haven't loaded yet, fetch similar movies
+    if (newShowState && similarMovies.length === 0 && !similarMoviesLoading) {
+        setSimilarMoviesLoading(true);
+      try {
+        const similar = await getSimilarMovies(movie.id.toString(), 1);
+        // Filter out the current movie from similar movies
+        const filteredSimilar = similar.filter((m: any) => m.id.toString() !== movie.id.toString());
+        // Get director information for each similar movie
+        const similarWithDirectors = await Promise.all(
+          filteredSimilar.slice(0, 20).map(async (similarMovie: any) => {
+            try {
+              const { getMovieDetails } = require('../services/tmdbApi');
+              const details = await getMovieDetails(similarMovie.id.toString());
+              return {
+                ...similarMovie,
+                director: details.director || 'Unknown Director',
+                runtime: details.runtime || '',
+                genre: details.genre || [],
+              };
+            } catch (error) {
+              console.error(`Error fetching details for similar movie ${similarMovie.id}:`, error);
+              return {
+                ...similarMovie,
+                director: 'Unknown Director',
+                runtime: '',
+                genre: [],
+              };
+            }
+          })
+        );
+        setSimilarMovies(similarWithDirectors);
+      } catch (error) {
+        console.error('Error fetching similar movies:', error);
+      } finally {
+        setSimilarMoviesLoading(false);
+      }
+    }
+  };
+
   const handleCopyLink = async () => {
     if (!movie) return;
     
@@ -725,6 +1165,10 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
         <View style={styles.heroSection}>
           <View style={styles.posterContainer}>
             <View style={{ position: 'relative' }}>
+            <TouchableOpacity
+              activeOpacity={1}
+              onPress={handlePosterDoubleTap}
+            >
             <Image
               source={{
                 uri: movie.poster || 'https://via.placeholder.com/300x450/333/666?text=No+Poster'
@@ -732,6 +1176,43 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
               style={styles.poster}
               resizeMode="cover"
             />
+              
+              {/* Instagram-style double-tap animation overlay */}
+              {doubleTapAnimation && doubleTapAnimation.movieId === movie.id.toString() && (
+                <Animated.View
+                  style={[
+                    styles.doubleTapOverlay,
+                    {
+                      left: '50%',
+                      top: '50%',
+                      marginLeft: -30,
+                      marginTop: -30,
+                      opacity: doubleTapAnimValue,
+                      transform: [
+                        {
+                          scale: doubleTapAnimValue.interpolate({
+                            inputRange: [0, 0.5, 1],
+                            outputRange: [0, 1.2, 1],
+                          }),
+                        },
+                      ],
+                    },
+                  ]}
+                  pointerEvents="none"
+                >
+                  <Ionicons
+                    name={doubleTapAnimation.isWatching ? "checkmark-circle" : "close-circle"}
+                    size={60}
+                    color="#fff"
+                    style={{
+                      textShadowColor: 'rgba(0, 0, 0, 0.8)',
+                      textShadowOffset: { width: 0, height: 2 },
+                      textShadowRadius: 4,
+                    }}
+                  />
+                </Animated.View>
+              )}
+            </TouchableOpacity>
             
             {/* Release date countdown overlay for unreleased movies */}
             {movie.releaseDate && !isMovieReleased(movie.releaseDate) && (
@@ -839,6 +1320,18 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
                     <Ionicons
                       name={getRatingIcon(savedMovie.rating)}
                       size={14}
+                      color="#fff"
+                    />
+                  </View>
+                </View>
+              )}
+              {/* Checkmark icon overlay - top right (if watched but no rating and no recommendation) */}
+              {savedMovie?.isWatched && !savedMovie.rating && !savedMovie.wouldRecommend && (
+                <View style={{ position: 'absolute', top: 8, right: 8 }}>
+                  <View style={styles.ratingIconContainer}>
+                    <Ionicons
+                      name="checkmark-circle"
+                      size={18}
                       color="#fff"
                     />
                   </View>
@@ -988,33 +1481,118 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
             </TouchableOpacity>
             <TouchableOpacity 
                 style={[styles.actionTagButton, getActionButtonStyle(false)]}
-                onPress={() => (navigation as any).navigate('Comments', { 
-                  movieId, 
-                  movieTitle: movie.title, 
-                  totalReviews: 24,
-                  moviePoster: movie.poster || (movie.poster_path ? `https://image.tmdb.org/t/p/w500${movie.poster_path}` : ''),
-                  movieYear: movie.year?.toString() || '',
-                  movieDirector: movie.director || '',
-                  movieRuntime: movie.runtime || '',
-                  movieGenre: Array.isArray(movie.genre) ? movie.genre.join(', ') : ''
-                })}
+                onPress={handleMorePress}
             >
               <Ionicons 
-                name="chatbubble-outline" 
+                name="add" 
                 size={20} 
                 color={getActionButtonIconColor(false)} 
               />
               <Text style={[styles.actionTagButtonText, getActionButtonTextStyle(false)]}>
-                COMMENTS
+                MORE
               </Text>
             </TouchableOpacity>
             </View>
-            
 
+            {/* Similar Movies Section (shown when MORE is clicked) */}
+            {showSimilarMovies && (
+              <View style={styles.similarMoviesSection}>
+                {similarMoviesLoading ? (
+                  <View style={{ paddingVertical: 20, alignItems: 'center' }}>
+                    <ActivityIndicator size="small" color="#fff" />
+                  </View>
+                ) : similarMovies.length > 0 ? (
+                  <ScrollView 
+                    horizontal 
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.collectionMoviesContainer}
+                  >
+                    {similarMovies.map((similarMovie) => {
+                      const similarMovieId = similarMovie.id.toString();
+                      const isSimilarMovieWatched = Boolean(library.find(m => m.id === similarMovieId)?.isWatched);
+                      
+                      return (
+                        <View key={similarMovie.id} style={styles.collectionMovieCard}>
+                          <TouchableOpacity
+                            style={styles.collectionMoviePosterContainer}
+                            onPress={() => {
+                              // Handle double-tap detection with navigation
+                              handleCollectionMovieDoubleTap(similarMovie, true);
+                            }}
+                            activeOpacity={0.9}
+                          >
+                            <Image
+                              source={{ uri: similarMovie.poster || 'https://via.placeholder.com/150x225/333/666?text=No+Poster' }}
+                              style={styles.collectionMoviePoster}
+                              resizeMode="cover"
+                            />
+                            
+                            {/* Status icons for similar movies */}
+                            {isSimilarMovieWatched && (
+                              <View style={{ position: 'absolute', top: 6, right: 6 }}>
+                                <View style={styles.collectionRatingIconContainer}>
+                                  <Ionicons 
+                                    name="checkmark-circle"
+                                    size={14}
+                                    color="#fff"
+                                  />
+                                </View>
+                              </View>
+                            )}
+                            
+                            {/* Double-tap animation overlay for similar movies */}
+                            {collectionDoubleTapAnimation && collectionDoubleTapAnimation.movieId === similarMovieId && (
+                              <Animated.View
+                                style={[
+                                  styles.collectionDoubleTapOverlay,
+                                  {
+                                    opacity: collectionDoubleTapAnimValue.interpolate({
+                                      inputRange: [0, 1],
+                                      outputRange: [0, 1],
+                                    }),
+                                    transform: [
+                                      {
+                                        scale: collectionDoubleTapAnimValue.interpolate({
+                                          inputRange: [0, 0.5, 1],
+                                          outputRange: [0.3, 1.1, 1],
+                                        }),
+                                      },
+                                    ],
+                                  },
+                                ]}
+                              >
+                                <Ionicons
+                                  name={collectionDoubleTapAnimation.isWatching ? "checkmark-circle" : "close-circle"}
+                                  size={50}
+                                  color="#fff"
+                                  style={{
+                                    textShadowColor: 'rgba(0, 0, 0, 0.8)',
+                                    textShadowOffset: { width: 0, height: 2 },
+                                    textShadowRadius: 4,
+                                  }}
+                                />
+                              </Animated.View>
+                            )}
+                          </TouchableOpacity>
+                          <Text style={styles.collectionMovieTitle} numberOfLines={1} ellipsizeMode="tail">
+                            {similarMovie.title}
+                          </Text>
+                          {similarMovie.year && (
+                            <Text style={styles.collectionMovieYear}>{similarMovie.year}</Text>
+                          )}
+                        </View>
+                      );
+                    })}
+                  </ScrollView>
+                ) : (
+                  <View style={{ paddingVertical: 20, alignItems: 'center' }}>
+                    <Text style={{ color: '#888', fontSize: 14 }}>No similar movies found</Text>
+                  </View>
+                )}
+              </View>
+            )}
           </View>
         </View>
-
-
 
         {/* Overview Section */}
         <View style={styles.section}>
@@ -1028,19 +1606,131 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
             {movie.overview ? movie.overview : 'No information available'}
           </Text>
           
-          {/* Trailer Button */}
+          {/* Action Buttons Row: Clips, Trailer, Comments */}
+          <View style={styles.mediaActionsRow}>
           <TouchableOpacity 
-            style={styles.trailerButton}
+              style={styles.mediaActionButton}
+              onPress={() => Alert.alert('Clips', 'Clips coming soon!')}
+            >
+              <Ionicons name="videocam-outline" size={18} color="#888" />
+              <Text style={styles.mediaActionButtonText}>CLIPS</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity 
+              style={styles.mediaActionButton}
             onPress={handleTrailerPress}
           >
-            <Ionicons 
-              name="play-circle" 
-              size={20} 
-              color="#888" 
-            />
-            <Text style={styles.trailerButtonText}>WATCH TRAILER</Text>
-          </TouchableOpacity>
+              <Ionicons name="play-circle-outline" size={18} color="#888" />
+              <Text style={styles.mediaActionButtonText}>TRAILER</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity 
+              style={styles.mediaActionButton}
+              onPress={() => (navigation as any).navigate('Comments', { 
+                movieId, 
+                movieTitle: movie.title, 
+                totalReviews: 24,
+                moviePoster: movie.poster || (movie.poster_path ? `https://image.tmdb.org/t/p/w500${movie.poster_path}` : ''),
+                movieYear: movie.year?.toString() || '',
+                movieDirector: movie.director || '',
+                movieRuntime: movie.runtime || '',
+                movieGenre: Array.isArray(movie.genre) ? movie.genre.join(', ') : ''
+              })}
+            >
+              <Ionicons name="chatbubble-outline" size={18} color="#888" />
+              <Text style={styles.mediaActionButtonText}>COMMENTS</Text>
+            </TouchableOpacity>
+          </View>
         </View>
+
+        {/* Collection/Franchise Section */}
+        {movie?.belongsToCollection && collectionMovies.length > 0 && (
+          <View style={styles.collectionSection}>
+            <Text style={styles.collectionTitle}>COLLECTION:</Text>
+            <ScrollView 
+              horizontal 
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.collectionMoviesContainer}
+            >
+              {collectionMovies.map((collectionMovie) => {
+                const collectionMovieId = collectionMovie.id.toString();
+                const isCollectionMovieWatched = Boolean(library.find(m => m.id === collectionMovieId)?.isWatched);
+                
+                return (
+                  <View key={collectionMovie.id} style={styles.collectionMovieCard}>
+                    <TouchableOpacity
+                      style={styles.collectionMoviePosterContainer}
+                      onPress={() => {
+                        // Handle double-tap detection with navigation
+                        handleCollectionMovieDoubleTap(collectionMovie, true);
+                      }}
+                      activeOpacity={0.9}
+                    >
+                      <Image
+                        source={{ uri: collectionMovie.poster || 'https://via.placeholder.com/150x225/333/666?text=No+Poster' }}
+                        style={styles.collectionMoviePoster}
+                        resizeMode="cover"
+                      />
+                      
+                      {/* Status icons for collection movies */}
+                      {isCollectionMovieWatched && (
+                        <View style={{ position: 'absolute', top: 6, right: 6 }}>
+                          <View style={styles.collectionRatingIconContainer}>
+            <Ionicons 
+                              name="checkmark-circle"
+                              size={14}
+                              color="#fff"
+            />
+                          </View>
+                        </View>
+                      )}
+                      
+                      {/* Double-tap animation overlay for collection movies */}
+                      {collectionDoubleTapAnimation && collectionDoubleTapAnimation.movieId === collectionMovieId && (
+                        <Animated.View
+                          style={[
+                            styles.collectionDoubleTapOverlay,
+                            {
+                              opacity: collectionDoubleTapAnimValue.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [0, 1],
+                              }),
+                              transform: [
+                                {
+                                  scale: collectionDoubleTapAnimValue.interpolate({
+                                    inputRange: [0, 0.5, 1],
+                                    outputRange: [0.3, 1.1, 1],
+                                  }),
+                                },
+                              ],
+                            },
+                          ]}
+                        >
+                          <Ionicons
+                            name={collectionDoubleTapAnimation.isWatching ? "checkmark-circle" : "close-circle"}
+                            size={50}
+                            color="#fff"
+                            style={{
+                              textShadowColor: 'rgba(0, 0, 0, 0.8)',
+                              textShadowOffset: { width: 0, height: 2 },
+                              textShadowRadius: 4,
+                            }}
+                          />
+                        </Animated.View>
+                      )}
+          </TouchableOpacity>
+                    <Text style={styles.collectionMovieTitle} numberOfLines={2}>
+                      {collectionMovie.title}
+                    </Text>
+                    {collectionMovie.year && (
+                      <Text style={styles.collectionMovieYear}>{collectionMovie.year}</Text>
+                    )}
+        </View>
+                );
+              })}
+            </ScrollView>
+          </View>
+        )}
 
         {/* Stream Providers Section */}
         {watchProviders && watchProviders.flatrate && watchProviders.flatrate.length > 0 && (
@@ -1050,7 +1740,7 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
               <View style={styles.genreTags}>
                 {(() => {
                   const filteredProviders = watchProviders.flatrate
-                    .filter((provider: any) => !['Fandango', 'Spectrum On Demand', 'Microsoft Store', 'Netflix Standard with Ads', 'FANDANGO at home', 'Paramount+ Amazon Channel', 'Amazon Prime Video with Ads', 'Paramount+ Roku Premium Channel', 'Paramount Plus Apple TV', 'Paramount+ Apple TV Channel', 'Paramount Plus with Apple TV Channel', 'Peacock Premium Plus', 'HBO Max Amazon Channel', 'Starz Apple TV Channel', 'Starz Roku Premium Channel', 'Starz Amazon Channel', 'MGM+ Amazon Channel'].includes(provider.provider_name));
+                    .filter((provider: any) => !['Fandango', 'Spectrum On Demand', 'Microsoft Store', 'Netflix Standard with Ads', 'FANDANGO at home', 'Paramount+ Amazon Channel', 'Amazon Prime Video with Ads', 'Paramount+ Roku Premium Channel', 'Paramount Plus Apple TV', 'Paramount+ Apple TV Channel', 'Paramount Plus with Apple TV Channel', 'Paramount Plus Essential', 'Paramount Plus Premium', 'AMC+ Roku Premium Channel', 'Peacock Premium Plus', 'HBO Max Amazon Channel', 'Starz Apple TV Channel', 'Starz Roku Premium Channel', 'Starz Amazon Channel', 'MGM+ Amazon Channel'].includes(provider.provider_name));
                   
                   // Deduplicate providers by their display names
                   const displayNames = new Set();
@@ -1100,15 +1790,14 @@ const MovieDetailsScreen: React.FC<MovieDetailsScreenProps> = ({ route, onBack, 
               <Text style={styles.genreLabel}>RENT</Text>
               <View style={styles.genreTags}>
                 {watchProviders.rent
-                  .filter((provider: any) => !['Fandango', 'Spectrum On Demand', 'Microsoft Store', 'Netflix Standard with Ads', 'FANDANGO at home', 'Fandango At Home', 'FlixFling', 'MGM+ Amazon Channel'].includes(provider.provider_name))
+                  .filter((provider: any) => 
+                    provider.provider_name === 'Amazon Video' || 
+                    provider.provider_name === 'Amazon Prime Video'
+                  )
                   .map((provider: any) => (
                     <View key={provider.provider_id + '-rent'} style={styles.genreTag}>
                       <Text style={styles.genreTagText}>
-                        {provider.provider_name === 'MGM Plus' ? 'MGM+' :
-                         provider.provider_name === 'MGM+ Amazon Channel' ? 'MGM+' :
-                         provider.provider_name === 'Google Play Movies' ? 'Google Play' : 
-                         provider.provider_name === 'Amazon Video' ? 'Prime Video' : 
-                         provider.provider_name}
+                        Prime Video
                       </Text>
                     </View>
                   ))}
@@ -1447,6 +2136,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.2)',
   },
+  doubleTapOverlay: {
+    position: 'absolute',
+    width: 60,
+    height: 60,
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 1000,
+  },
   heroContent: {
     flex: 1,
     justifyContent: 'center',
@@ -1566,6 +2263,73 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontFamily: 'monospace',
   },
+  collectionSection: {
+    marginBottom: 24,
+    paddingHorizontal: 20,
+  },
+  similarMoviesSection: {
+    marginTop: 8,
+    marginBottom: 0,
+    paddingHorizontal: 0,
+  },
+  collectionTitle: {
+    color: '#888',
+    fontSize: 14,
+    marginBottom: 16,
+    fontFamily: 'monospace',
+    textTransform: 'uppercase',
+  },
+  collectionMoviesContainer: {
+    paddingRight: 20,
+  },
+  collectionMovieCard: {
+    width: 100,
+    marginRight: 12,
+  },
+  collectionMoviePosterContainer: {
+    position: 'relative',
+    marginBottom: 8,
+  },
+  collectionMoviePoster: {
+    width: 100,
+    height: 150,
+    borderRadius: 8,
+    backgroundColor: '#222',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  collectionRatingIconContainer: {
+    backgroundColor: '#000000',
+    borderRadius: 3,
+    paddingHorizontal: 4,
+    paddingVertical: 5,
+    borderWidth: 0.3,
+    borderColor: 'rgba(255, 255, 255, 0.3)',
+  },
+  collectionDoubleTapOverlay: {
+    position: 'absolute',
+    top: '50%',
+    left: '50%',
+    marginTop: -30,
+    marginLeft: -30,
+    width: 60,
+    height: 60,
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 10,
+  },
+  collectionMovieTitle: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '600',
+    fontFamily: 'monospace',
+    marginBottom: 4,
+  },
+  collectionMovieYear: {
+    color: '#888',
+    fontSize: 12,
+    fontFamily: 'monospace',
+  },
   overviewText: {
     color: '#ccc',
     fontSize: 14,
@@ -1573,29 +2337,29 @@ const styles = StyleSheet.create({
     fontFamily: 'monospace',
     marginBottom: 16,
   },
-  trailerButton: {
+  mediaActionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginTop: 12,
+  },
+  mediaActionButton: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'transparent',
     paddingVertical: 10,
-    paddingHorizontal: 16,
     borderRadius: 6,
     borderWidth: 1,
     borderColor: '#444',
-    marginTop: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
   },
-  trailerButtonText: {
+  mediaActionButtonText: {
     color: '#fff',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '400',
     fontFamily: 'monospace',
-    marginLeft: 8,
+    marginLeft: 6,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
@@ -1883,7 +2647,7 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 8,
+    gap: 4,
     marginTop: 4,
     marginBottom: 12,
   },

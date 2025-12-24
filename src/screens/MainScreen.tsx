@@ -552,6 +552,7 @@ export const MainScreen: React.FC = () => {
           onBack={() => setShowMovieOverlay(false)}
           onAddUserAction={action => setMovieActivityPosts(prev => [action, ...prev])}
           onPressPerson={handlePressPerson}
+          onPressMovie={handlePressMovie}
         />
       );
     }
@@ -573,6 +574,7 @@ export const MainScreen: React.FC = () => {
           onBack={handleBackFromMovieDetails}
           onAddUserAction={action => setMovieActivityPosts(prev => [action, ...prev])}
           onPressPerson={handlePressPerson}
+          onPressMovie={handlePressMovie}
         />
       );
     }

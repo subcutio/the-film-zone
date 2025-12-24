@@ -2,17 +2,19 @@ import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Image, ActivityIndicator, FlatList, Modal, Animated, RefreshControl } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Movie } from '../types';
-import { getTrendingMovies, getPopularMovies, getImageUrl, IMAGE_SIZES } from '../services/tmdbApi';
+import { getTrendingMovies, getPopularMovies, getTopRatedMovies, getUpcomingMovies, getThisYearsBestMovies, getImageUrl, IMAGE_SIZES } from '../services/tmdbApi';
 import { ENV } from '../config/env';
 import { useNavigation } from '@react-navigation/native';
 import { ScrollView as RNScrollView } from 'react-native';
+import * as Haptics from 'expo-haptics';
 
 import { LinearGradient } from 'expo-linear-gradient';
-import { formatRuntime } from '../utils/runtimeUtils';
+import { formatRuntime, formatRuntimeForStorage } from '../utils/runtimeUtils';
+import { getMovieDetails } from '../services/tmdbApi';
 import { useProfile } from '../context/ProfileContext';
 import { useUserProfile } from '../context/UserProfileContext';
 import { useLibrary } from '../context/LibraryContext';
-import DiscoverCategories from '../components/DiscoverCategories';
+// Removed DiscoverCategories - using popular movies grid instead
 import GenreBlocks from '../components/GenreBlocks';
 import StreamingBlocks from '../components/StreamingBlocks';
 import RecommendationModal from '../components/RecommendationModal';
@@ -23,6 +25,29 @@ import OnboardingNotification from '../components/OnboardingNotification';
 
 
 const TABS = ['#DISCOVER', '#TRENDING', '#FORYOU'];
+
+// Spotify-style genre definitions with colors
+const SPOTIFY_GENRES = [
+  { id: 28, name: 'Action', color: '#E13300' },
+  { id: 35, name: 'Comedy', color: '#1E3264' },
+  { id: 18, name: 'Drama', color: '#8D67AB' },
+  { id: 27, name: 'Horror', color: '#BA5D07' },
+  { id: 878, name: 'Sci-Fi', color: '#0D73EC' },
+  { id: 10749, name: 'Romance', color: '#E8115B' },
+  { id: 53, name: 'Thriller', color: '#148A08' },
+  { id: 16, name: 'Animation', color: '#E1118C' },
+  { id: 99, name: 'Documentary', color: '#8C1932' },
+  { id: 14, name: 'Fantasy', color: '#D84000' },
+  { id: 80, name: 'Crime', color: '#777777' },
+  { id: 9648, name: 'Mystery', color: '#2D46B9' },
+];
+
+// Module-level cache to persist across component remounts
+let discoverCache: {
+  movies: Movie[];
+  pageOffset: number;
+  tappedMovies: Set<string>;
+} | null = null;
 
 // Genre IDs to rotate through daily
 const DAILY_GENRES = [
@@ -77,13 +102,22 @@ interface UserActivity {
     rating: number;
     poster: string;
   };
-  action: 'reviewed' | 'watched' | 'saved';
+  action: 'reviewed' | 'watched' | 'saved' | 'loved' | 'liked' | 'logged' | 'watched_date';
   time: string;
   review?: string;
   comments: number;
   likes: number;
   shares: number;
   watchedCount: number;
+  rating?: 'loved' | 'liked' | 'disliked';
+  watchDate?: string;
+  movieCount?: number; // For "logged X movies" posts
+  movies?: Array<{ // For multiple movies in "logged" posts
+    title: string;
+    year: number;
+    director: string;
+    poster: string;
+  }>;
 }
 
 // Global user activity feed - this would typically be stored in a database
@@ -121,6 +155,203 @@ const getUserActivities = () => {
   return USER_ACTIVITY_FEED.filter(activity => {
     return activity.username === 'christian' || activity.username === '@christian';
   });
+};
+
+// Mock social feed data for "For You" tab
+const getMockSocialFeed = (): UserActivity[] => {
+  return [
+    {
+      id: '1',
+      name: 'Taylor Swift',
+      username: '@tay',
+      verified: true,
+      photo: 'https://i.pravatar.cc/150?img=47',
+      movie: {
+        title: 'The Dark Knight',
+        year: 2008,
+        director: 'Christopher Nolan',
+        genres: ['Action', 'Crime', 'Drama'],
+        runtime: '152 min',
+        rating: 9.0,
+        poster: 'https://image.tmdb.org/t/p/w500/qJ2tW6WMUDux911r6m7haRef0WH.jpg',
+      },
+      action: 'logged',
+      time: '2h',
+      movieCount: 6,
+      movies: [
+        { title: 'The Dark Knight', year: 2008, director: 'Christopher Nolan', poster: 'https://image.tmdb.org/t/p/w500/qJ2tW6WMUDux911r6m7haRef0WH.jpg' },
+        { title: 'Inception', year: 2010, director: 'Christopher Nolan', poster: 'https://image.tmdb.org/t/p/w500/9gk7adHYeDvHkCSEqAvQNLV5Uge.jpg' },
+        { title: 'Parasite', year: 2019, director: 'Bong Joon-ho', poster: 'https://image.tmdb.org/t/p/w500/7IiTTgloJzvGI1TAYymCfbfl3vT.jpg' },
+        { title: 'Dune', year: 2021, director: 'Denis Villeneuve', poster: 'https://image.tmdb.org/t/p/w500/d5NXSklXo0qyIYkgV94XAgMIckC.jpg' },
+        { title: 'Everything Everywhere All at Once', year: 2022, director: 'Daniels', poster: 'https://image.tmdb.org/t/p/w500/w3LxiVYdWWRvEVdn5RYq6jIqkb1.jpg' },
+        { title: 'The Matrix', year: 1999, director: 'Lana Wachowski, Lilly Wachowski', poster: 'https://image.tmdb.org/t/p/w500/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg' },
+      ],
+      comments: 12,
+      likes: 89,
+      shares: 5,
+      watchedCount: 0,
+    },
+    {
+      id: '2',
+      name: 'Alex Chen',
+      username: '@alex',
+      verified: false,
+      photo: 'https://i.pravatar.cc/150?img=12',
+      movie: {
+        title: 'Inception',
+        year: 2010,
+        director: 'Christopher Nolan',
+        genres: ['Action', 'Sci-Fi', 'Thriller'],
+        runtime: '148 min',
+        rating: 8.8,
+        poster: 'https://image.tmdb.org/t/p/w500/9gk7adHYeDvHkCSEqAvQNLV5Uge.jpg',
+      },
+      action: 'loved',
+      time: '4h',
+      rating: 'loved',
+      comments: 24,
+      likes: 156,
+      shares: 8,
+      watchedCount: 0,
+    },
+    {
+      id: '3',
+      name: 'Jordan Kim',
+      username: '@jordan',
+      verified: true,
+      photo: 'https://i.pravatar.cc/150?img=33',
+      movie: {
+        title: 'Parasite',
+        year: 2019,
+        director: 'Bong Joon-ho',
+        genres: ['Comedy', 'Drama', 'Thriller'],
+        runtime: '132 min',
+        rating: 8.5,
+        poster: 'https://image.tmdb.org/t/p/w500/7IiTTgloJzvGI1TAYymCfbfl3vT.jpg',
+      },
+      action: 'watched_date',
+      time: '6h',
+      watchDate: '2024-01-15',
+      comments: 8,
+      likes: 42,
+      shares: 2,
+      watchedCount: 0,
+    },
+    {
+      id: '4',
+      name: 'Sam Rivera',
+      username: '@sam',
+      verified: false,
+      photo: 'https://i.pravatar.cc/150?img=68',
+      movie: {
+        title: 'Dune',
+        year: 2021,
+        director: 'Denis Villeneuve',
+        genres: ['Sci-Fi', 'Adventure'],
+        runtime: '155 min',
+        rating: 8.0,
+        poster: 'https://image.tmdb.org/t/p/w500/d5NXSklXo0qyIYkgV94XAgMIckC.jpg',
+      },
+      action: 'saved',
+      time: '8h',
+      comments: 5,
+      likes: 31,
+      shares: 1,
+      watchedCount: 0,
+    },
+    {
+      id: '5',
+      name: 'Morgan Lee',
+      username: '@morgan',
+      verified: true,
+      photo: 'https://i.pravatar.cc/150?img=51',
+      movie: {
+        title: 'Everything Everywhere All at Once',
+        year: 2022,
+        director: 'Daniels',
+        genres: ['Action', 'Comedy', 'Drama'],
+        runtime: '139 min',
+        rating: 8.1,
+        poster: 'https://image.tmdb.org/t/p/w500/w3LxiVYdWWRvEVdn5RYq6jIqkb1.jpg',
+      },
+      action: 'liked',
+      time: '10h',
+      rating: 'liked',
+      comments: 18,
+      likes: 94,
+      shares: 4,
+      watchedCount: 0,
+    },
+    {
+      id: '6',
+      name: 'Casey Park',
+      username: '@casey',
+      verified: false,
+      photo: 'https://i.pravatar.cc/150?img=20',
+      movie: {
+        title: 'The Matrix',
+        year: 1999,
+        director: 'Lana Wachowski, Lilly Wachowski',
+        genres: ['Action', 'Sci-Fi'],
+        runtime: '136 min',
+        rating: 8.7,
+        poster: 'https://image.tmdb.org/t/p/w500/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg',
+      },
+      action: 'watched',
+      time: '12h',
+      comments: 15,
+      likes: 67,
+      shares: 3,
+      watchedCount: 0,
+    },
+    {
+      id: '7',
+      name: 'Riley Martinez',
+      username: '@riley',
+      verified: true,
+      photo: 'https://i.pravatar.cc/150?img=25',
+      movie: {
+        title: 'Interstellar',
+        year: 2014,
+        director: 'Christopher Nolan',
+        genres: ['Adventure', 'Drama', 'Sci-Fi'],
+        runtime: '169 min',
+        rating: 8.6,
+        poster: 'https://image.tmdb.org/t/p/w500/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg',
+      },
+      action: 'loved',
+      time: '1d',
+      rating: 'loved',
+      review: 'Mind-blowing! The visuals and story are incredible.',
+      comments: 32,
+      likes: 201,
+      shares: 12,
+      watchedCount: 0,
+    },
+    {
+      id: '8',
+      name: 'Quinn Anderson',
+      username: '@quinn',
+      verified: false,
+      photo: 'https://i.pravatar.cc/150?img=15',
+      movie: {
+        title: 'Get Out',
+        year: 2017,
+        director: 'Jordan Peele',
+        genres: ['Horror', 'Mystery', 'Thriller'],
+        runtime: '104 min',
+        rating: 7.8,
+        poster: 'https://image.tmdb.org/t/p/w500/tFXcEccSQMf3lfhfXKSU9iRBpa3.jpg',
+      },
+      action: 'watched_date',
+      time: '1d',
+      watchDate: '2024-01-14',
+      comments: 9,
+      likes: 58,
+      shares: 2,
+      watchedCount: 0,
+    },
+  ];
 };
 
 // Helper function to add user review activity
@@ -866,13 +1097,44 @@ const GenreRows: React.FC<{
                   <TouchableOpacity 
                     style={styles.genreRowItem}
                     activeOpacity={0.8}
-                    onPress={() => {
-                      if (typeof onPressMovie === 'function') {
-                        onPressMovie(item);
-                      }
-                    }}
+                    onPress={(e) => handleDoubleTap(item, e)}
                   >
                     <Image source={{ uri: item.poster }} style={styles.genreRowPoster} />
+                    {/* Instagram-style double-tap animation overlay */}
+                    {doubleTapAnimation && doubleTapAnimation.movieId === item.id.toString() && (
+                      <Animated.View
+                        style={[
+                          styles.doubleTapOverlay,
+                          {
+                            left: '50%',
+                            top: '50%',
+                            marginLeft: -30,
+                            marginTop: -30,
+                            opacity: doubleTapAnimValue,
+                            transform: [
+                              {
+                                scale: doubleTapAnimValue.interpolate({
+                                  inputRange: [0, 0.5, 1],
+                                  outputRange: [0, 1.2, 1],
+                                }),
+                              },
+                            ],
+                          },
+                        ]}
+                        pointerEvents="none"
+                      >
+                        <Ionicons
+                          name={doubleTapAnimation.isWatching ? "checkmark-circle" : "close-circle"}
+                          size={60}
+                          color="#fff"
+                          style={{
+                            textShadowColor: 'rgba(0, 0, 0, 0.8)',
+                            textShadowOffset: { width: 0, height: 2 },
+                            textShadowRadius: 4,
+                          }}
+                        />
+                      </Animated.View>
+                    )}
                     
                     {/* Status icons */}
                     <View style={styles.genreRowTopIcons}>
@@ -880,6 +1142,15 @@ const GenreRows: React.FC<{
                       {isMovieSaved && isMovieSaved(item.id) && (
                         <View style={styles.genreRowStatusIconContainer}>
                           <Ionicons name="bookmark" size={14} color="#fff" />
+                        </View>
+                      )}
+                      
+                      {/* Checkmark icon for watched movies - show if watched (even without rating) */}
+                      {isMovieWatched && isMovieWatched(item.id) && 
+                       (!getMovieRating || !getMovieRating(item.id)) && 
+                       (!getMovieRecommendation || !getMovieRecommendation(item.id)) && (
+                        <View style={styles.genreRowStatusIconContainer}>
+                          <Ionicons name="checkmark-circle" size={18} color="#fff" />
                         </View>
                       )}
                       
@@ -931,19 +1202,29 @@ const FeedScreen: React.FC<FeedScreenProps> = ({ onPressMovie, onTabPress, onFee
   const { profilePictureUri } = useProfile();
   const { userProfile, loading } = useUserProfile();
 
-  const { library } = useLibrary();
+  const { library, addToLibrary, removeFromLibrary } = useLibrary();
   const [trendingMovies, setTrendingMovies] = useState<Movie[]>([]);
   const [trendingLoading, setTrendingLoading] = useState(false);
   const [trendingError, setTrendingError] = useState<string | null>(null);
   const [popularMovies, setPopularMovies] = useState<Movie[]>([]);
   const [popularLoading, setPopularLoading] = useState(false);
   const [popularError, setPopularError] = useState<string | null>(null);
+  const [popularRefreshing, setPopularRefreshing] = useState(false);
+  const [popularPageOffset, setPopularPageOffset] = useState(0); // Track which pages we've shown
+  const [discoverTappedMovies, setDiscoverTappedMovies] = useState<Set<string>>(new Set()); // Track movies double-tapped on discover tab
+  const lastFeedTabRef = useRef<number | null>(null); // Track last feed tab (0, 1, 2) to detect tab switches within home
+  const wasOnHomeScreenRef = useRef<boolean>(true); // Track if we were on home screen
   
   // Onboarding notification state
   const [showOnboardingNotification, setShowOnboardingNotification] = useState(false);
   
   // Recommendation modal state
   const [showRecommendationModal, setShowRecommendationModal] = useState(false);
+  
+  // For You tab movies
+  const [forYouMovies, setForYouMovies] = useState<Movie[]>([]);
+  const [forYouLoading, setForYouLoading] = useState(false);
+  const [forYouError, setForYouError] = useState<string | null>(null);
   
   // Genre functionality
 
@@ -1002,6 +1283,78 @@ const FeedScreen: React.FC<FeedScreenProps> = ({ onPressMovie, onTabPress, onFee
   }).length;
   const moviesThisYear = watchedMovies.filter(m => m.watchDate && new Date(m.watchDate).getFullYear() === thisYear).length;
 
+  // Restore from cache on mount if available
+  useEffect(() => {
+    if (discoverCache && popularMovies.length === 0) {
+      setPopularMovies(discoverCache.movies);
+      setPopularPageOffset(discoverCache.pageOffset);
+      setDiscoverTappedMovies(new Set(discoverCache.tappedMovies));
+    }
+  }, []);
+
+  // Save to cache whenever movies or offset changes
+  useEffect(() => {
+    if (popularMovies.length > 0) {
+      discoverCache = {
+        movies: popularMovies,
+        pageOffset: popularPageOffset,
+        tappedMovies: discoverTappedMovies,
+      };
+    }
+  }, [popularMovies, popularPageOffset, discoverTappedMovies]);
+
+  // Fetch top-rated movies when Discover tab (Tab 0) is active
+  // Only fetch on the very first load ever - after that, use cache or keep showing where we left off
+  useEffect(() => {
+    if (activeTab !== 0) {
+      return;
+    }
+    
+    // Only fetch if we don't have movies and no cache exists
+    if (popularMovies.length === 0 && !discoverCache) {
+      setPopularLoading(true);
+      setPopularError(null);
+      // Start with pages 1, 2, 3 on initial load
+      getTopRatedMovies(1, 1, 2, 3)
+        .then((res) => {
+          // Limit to 51 movies (17 rows of 3) to remove the bottom 3 rows (from 60 movies / 20 rows)
+          setPopularMovies((res.movies || []).slice(0, 51));
+          setPopularLoading(false);
+          setPopularPageOffset(0);
+        })
+        .catch((err) => {
+          setPopularError('Failed to load top-rated movies.');
+          setPopularLoading(false);
+        });
+    }
+    // If we have movies or cache, just keep showing them - don't refetch
+  }, [activeTab]);
+
+  // Handle pull-to-refresh for discover tab
+  const handleRefreshDiscover = async () => {
+    setPopularRefreshing(true);
+    setPopularError(null);
+    
+    // Fetch next set of pages (4, 5, 6, then 7, 8, 9, etc.)
+    const nextOffset = popularPageOffset + 3;
+    const page1 = nextOffset + 1;
+    const page2 = nextOffset + 2;
+    const page3 = nextOffset + 3;
+    
+    try {
+      const res = await getTopRatedMovies(1, page1, page2, page3);
+      // Filter out movies that were previously double-tapped
+      const filteredMovies = (res.movies || []).filter(m => !discoverTappedMovies.has(m.id.toString()));
+      // Limit to 51 movies (17 rows of 3) to remove the bottom 3 rows
+      setPopularMovies(filteredMovies.slice(0, 51));
+      setPopularPageOffset(nextOffset);
+    } catch (err) {
+      setPopularError('Failed to refresh movies.');
+    } finally {
+      setPopularRefreshing(false);
+    }
+  };
+
   // Fetch trending movies when Tab 1 is active
   useEffect(() => {
     if (activeTab !== 1) return;
@@ -1018,20 +1371,99 @@ const FeedScreen: React.FC<FeedScreenProps> = ({ onPressMovie, onTabPress, onFee
       });
   }, [activeTab]);
 
-  // Fetch popular movies when Tab 2 (Friends) is active
+  // Fetch movies for For You tab (Tab 2) - using upcoming movies (only unreleased)
   useEffect(() => {
     if (activeTab !== 2) return;
-    setPopularLoading(true);
-    setPopularError(null);
-    getPopularMovies(1)
-      .then((res) => {
-        setPopularMovies(res.movies || []);
-        setPopularLoading(false);
+    if (forYouMovies.length > 0) return; // Don't refetch if already loaded
+    
+    setForYouLoading(true);
+    setForYouError(null);
+    
+    // Fetch multiple pages to get all unreleased movies
+    Promise.all([
+      getUpcomingMovies(1),
+      getUpcomingMovies(2),
+      getUpcomingMovies(3),
+      getUpcomingMovies(4),
+      getUpcomingMovies(5),
+      getUpcomingMovies(6),
+      getUpcomingMovies(7),
+      getUpcomingMovies(8),
+      getUpcomingMovies(9),
+      getUpcomingMovies(10)
+    ])
+      .then(([page1, page2, page3, page4, page5, page6, page7, page8, page9, page10]) => {
+        // Combine all movies from all pages
+        const allMovies = [
+          ...page1.movies, 
+          ...page2.movies, 
+          ...page3.movies, 
+          ...page4.movies, 
+          ...page5.movies,
+          ...page6.movies,
+          ...page7.movies,
+          ...page8.movies,
+          ...page9.movies,
+          ...page10.movies
+        ];
+        
+        // Filter to only show movies that haven't been released yet (tomorrow and later, not today)
+        const today = new Date();
+        today.setHours(0, 0, 0, 0); // Set to start of day for accurate comparison
+        
+        const unreleasedMovies = allMovies.filter((movie) => {
+          // If no release date, exclude it (we need a date to verify it's unreleased)
+          if (!movie.releaseDate) {
+            return false;
+          }
+          
+          // Parse the release date - handle both string and Date formats
+          const releaseDate = new Date(movie.releaseDate);
+          
+          // Check if date is valid
+          if (isNaN(releaseDate.getTime())) {
+            return false; // Exclude movies with invalid dates
+          }
+          
+          releaseDate.setHours(0, 0, 0, 0);
+          
+          // Only include movies with release date AFTER today (tomorrow and later)
+          // Use > (not >=) to exclude movies releasing today
+          const isUnreleased = releaseDate > today;
+          
+          return isUnreleased;
+        });
+        
+        // Limit to 15 movies (5 rows in 3-column grid)
+        const limitedMovies = unreleasedMovies.slice(0, 15);
+        
+        console.log('Upcoming movies filtered:', {
+          totalFetched: allMovies.length,
+          unreleased: unreleasedMovies.length,
+          displayed: limitedMovies.length
+        });
+        
+        setForYouMovies(limitedMovies);
+        setForYouLoading(false);
       })
       .catch((err) => {
-        setPopularError('Failed to load popular movies.');
-        setPopularLoading(false);
+        console.error('Error fetching upcoming movies:', err);
+        setForYouError('Failed to load movies.');
+        setForYouLoading(false);
       });
+  }, [activeTab]);
+
+  // Clear error when switching away from For You tab
+  useEffect(() => {
+    if (activeTab === 2) {
+      // For You tab is blank, clear any errors
+      setPopularError(null);
+    } else if (activeTab === 0) {
+      // When switching to Discover tab, clear error if we have movies
+      if (popularMovies.length > 0) {
+        setPopularError(null);
+      }
+    }
   }, [activeTab]);
 
   // Onboarding notification logic
@@ -1600,6 +2032,190 @@ const FeedScreen: React.FC<FeedScreenProps> = ({ onPressMovie, onTabPress, onFee
     }
   };
 
+  // Double-tap handler refs - track last tap time and movie ID
+  const lastTapRef = useRef<{ time: number; movieId: string | null }>({ time: 0, movieId: null });
+  const tapTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  
+  // Animation state for double-tap feedback (Instagram-style)
+  const [doubleTapAnimation, setDoubleTapAnimation] = useState<{
+    visible: boolean;
+    x: number;
+    y: number;
+    movieId: string;
+    isWatching: boolean;
+  } | null>(null);
+  const doubleTapAnimValue = useRef(new Animated.Value(0)).current;
+
+  // Trigger Instagram-style double-tap animation
+  const triggerDoubleTapAnimation = (x: number, y: number, movieId: string, isWatching: boolean) => {
+    // Center the animation on the poster (Instagram-style)
+    // x and y are percentages, convert to center position
+    setDoubleTapAnimation({ visible: true, x: 50, y: 50, movieId, isWatching });
+    
+    // Reset animation value
+    doubleTapAnimValue.setValue(0);
+    
+    // Animate: scale up then fade out (Instagram-style)
+    Animated.sequence([
+      Animated.spring(doubleTapAnimValue, {
+        toValue: 1,
+        tension: 50,
+        friction: 7,
+        useNativeDriver: true,
+      }),
+      Animated.timing(doubleTapAnimValue, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: true,
+      }),
+    ]).start(() => {
+      setDoubleTapAnimation(null);
+    });
+  };
+
+  // Helper function to check if a movie is unreleased
+  const isMovieUnreleased = (movie: Movie): boolean => {
+    if (!movie.releaseDate) return false;
+    
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    
+    const releaseDate = new Date(movie.releaseDate);
+    if (isNaN(releaseDate.getTime())) return false;
+    
+    releaseDate.setHours(0, 0, 0, 0);
+    
+    // Movie is unreleased if release date is after today
+    return releaseDate > today;
+  };
+
+  // Handle double-tap to mark movie as watched
+  const handleDoubleTap = (movie: Movie, event?: any) => {
+    const movieId = movie.id.toString();
+    const now = Date.now();
+    const lastTap = lastTapRef.current;
+
+    // Get tap location for animation (center of poster as default, like Instagram)
+    // For Instagram-style, we'll center it on the poster for a cleaner look
+    let tapX = 50; // Center horizontally (percentage-based, will be converted)
+    let tapY = 50; // Center vertically
+    
+    // Try to get actual tap location if available
+    if (event?.nativeEvent) {
+      const locationX = event.nativeEvent.locationX;
+      const locationY = event.nativeEvent.pageY;
+      if (locationX !== undefined && locationY !== undefined) {
+        // Get the poster dimensions to calculate center
+        // For now, use center position which looks better
+        tapX = 50;
+        tapY = 50;
+      }
+    }
+
+    // Clear any pending single tap timeout
+    if (tapTimeoutRef.current) {
+      clearTimeout(tapTimeoutRef.current);
+      tapTimeoutRef.current = null;
+    }
+
+    // Check if this is a double tap (same movie, within 300ms)
+    if (lastTap.movieId === movieId && (now - lastTap.time) < 300) {
+      // Check if movie is unreleased - prevent marking as watched
+      if (isMovieUnreleased(movie)) {
+        // Movie hasn't been released yet - don't allow marking as watched
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        // Reset tap tracker
+        lastTapRef.current = { time: 0, movieId: null };
+        return;
+      }
+      // Double tap detected - toggle watched status
+      const wasWatched = isMovieWatched(movieId);
+      
+      if (wasWatched) {
+        // Already watched - remove from library (unwatch)
+        removeFromLibrary(movieId);
+        // Haptic feedback for unwatch
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        // Show animation (unwatch - could use different icon)
+        triggerDoubleTapAnimation(tapX, tapY, movieId, false);
+      } else {
+        // Not watched - mark as watched
+        // Extract year properly
+        let yearValue = '';
+        if (movie.year) {
+          yearValue = movie.year.toString();
+        } else if (movie.releaseDate) {
+          yearValue = movie.releaseDate.slice(0, 4);
+        } else if ((movie as any).release_date) {
+          yearValue = (movie as any).release_date.slice(0, 4);
+        } else {
+          yearValue = 'N/A';
+        }
+
+        // Format runtime properly - keep numbers as numbers, format strings
+        let formattedRuntime: string | number = formatRuntimeForStorage(movie.runtime);
+        
+        // If runtime is missing, fetch it asynchronously and update the library entry
+        const addMovieToLibrary = async () => {
+          // If runtime is missing, try to fetch it
+          if (!formattedRuntime || formattedRuntime === '') {
+            try {
+              const movieDetails = await getMovieDetails(movieId);
+              formattedRuntime = formatRuntimeForStorage(movieDetails.runtime);
+            } catch (error) {
+              console.error('Error fetching runtime for movie:', error);
+              // Keep empty string if fetch fails
+            }
+          }
+          
+          // Add to library as watched (no date)
+          addToLibrary({
+            id: movieId,
+            title: movie.title,
+            year: parseInt(yearValue) || 0,
+            director: movie.director || '',
+            poster: movie.poster || (movie.poster_path ? `https://image.tmdb.org/t/p/w500${movie.poster_path}` : ''),
+            genre: Array.isArray(movie.genre) ? movie.genre.join(', ') : (movie.genre || ''),
+            runtime: formattedRuntime,
+            dateAdded: new Date().toISOString(),
+            isWatched: true,
+            watchStatus: 'watched',
+            watchedDates: ['No Date'], // No date for double-tap quick log
+          });
+        };
+        
+        // Add movie immediately (runtime will be updated if fetched)
+        addMovieToLibrary();
+
+        // Haptic feedback for watch
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        // Show animation (watch - checkmark)
+        triggerDoubleTapAnimation(tapX, tapY, movieId, true);
+      }
+      
+      // If on discover tab, track that this movie was double-tapped (for filtering on refresh)
+      if (activeTab === 0) {
+        setDiscoverTappedMovies(prev => new Set([...prev, movieId]));
+      }
+      
+      // Reset the tap tracker
+      lastTapRef.current = { time: 0, movieId: null };
+    } else {
+      // First tap - store time and movie ID, then wait for potential second tap
+      lastTapRef.current = { time: now, movieId: movieId };
+      
+      // Set timeout to handle single tap if no second tap comes
+      tapTimeoutRef.current = setTimeout(() => {
+        // Single tap confirmed - open details page
+        if (typeof onPressMovie === 'function') {
+          onPressMovie(movie);
+        }
+        lastTapRef.current = { time: 0, movieId: null };
+        tapTimeoutRef.current = null;
+      }, 300);
+    }
+  };
+
   // Refresh the user activities when the friends tab is active
   useEffect(() => {
     if (activeTab === 2) {
@@ -1622,6 +2238,15 @@ const FeedScreen: React.FC<FeedScreenProps> = ({ onPressMovie, onTabPress, onFee
       setActiveTab(initialActiveTab);
     }
   }, [initialActiveTab]);
+
+  // Cleanup timeout on unmount
+  useEffect(() => {
+    return () => {
+      if (tapTimeoutRef.current) {
+        clearTimeout(tapTimeoutRef.current);
+      }
+    };
+  }, []);
 
 
 
@@ -1723,22 +2348,136 @@ const FeedScreen: React.FC<FeedScreenProps> = ({ onPressMovie, onTabPress, onFee
         </View>
         
       {/* Feed Content */}
-      {activeTab === 0 || activeTab === 1 ? (
-        <ScrollView style={styles.feedContent} contentContainerStyle={{ paddingHorizontal: 8, paddingTop: 24, paddingBottom: 24 }}>
-          {activeTab === 0 && (
-            <View>
-              {/* Admin-Controlled Discover Categories */}
-              <DiscoverCategories 
-                onPressMovie={onPressMovie}
-                isMovieSaved={isMovieSaved}
-                isMovieWatched={isMovieWatched}
-                getMovieRating={getMovieRating}
-                getMovieRecommendation={getMovieRecommendation}
-                getRatingIcon={getRatingIcon}
-                getRecommendationIcon={getRecommendationIcon}
-              />
+      {activeTab === 0 ? (
+        <FlatList
+          style={styles.feedContent}
+          contentContainerStyle={{ paddingHorizontal: 8, paddingTop: 24, paddingBottom: 24 }}
+          data={popularMovies}
+          keyExtractor={(item) => item.id}
+          numColumns={3}
+          key={'popular-3col'}
+          showsVerticalScrollIndicator={true}
+          ListHeaderComponent={
+            <>
+              {popularLoading && <ActivityIndicator color="#4a90e2" style={{ marginVertical: 24 }} />}
+              {popularError && <Text style={{ color: '#FF6B6B', textAlign: 'center', marginVertical: 12 }}>{popularError}</Text>}
+            </>
+          }
+          ListEmptyComponent={
+            popularLoading ? null : (
+              <View style={{ paddingVertical: 24 }}>
+                <Text style={{ color: '#888', textAlign: 'center' }}>No movies found</Text>
+              </View>
+            )
+          }
+          refreshControl={
+            <RefreshControl
+              refreshing={popularRefreshing}
+              onRefresh={handleRefreshDiscover}
+              tintColor="#999"
+              colors={["#999"]}
+              progressBackgroundColor="#1a1a1a"
+              size="large"
+            />
+          }
+          renderItem={({ item, index }) => (
+            <TouchableOpacity 
+                    style={styles.trendingGridItem}
+                    activeOpacity={0.8}
+                    onPress={(e) => handleDoubleTap(item, e)}
+                  >
+                    <Image source={{ uri: item.poster }} style={styles.trendingGridPoster} />
+                    {/* Instagram-style double-tap animation overlay */}
+                    {doubleTapAnimation && doubleTapAnimation.movieId === item.id.toString() && (
+                      <Animated.View
+                        style={[
+                          styles.doubleTapOverlay,
+                          {
+                            left: '50%',
+                            top: '50%',
+                            marginLeft: -30,
+                            marginTop: -30,
+                            opacity: doubleTapAnimValue,
+                            transform: [
+                              {
+                                scale: doubleTapAnimValue.interpolate({
+                                  inputRange: [0, 0.5, 1],
+                                  outputRange: [0, 1.2, 1],
+                                }),
+                              },
+                            ],
+                          },
+                        ]}
+                        pointerEvents="none"
+                      >
+                        <Ionicons
+                          name={doubleTapAnimation.isWatching ? "checkmark-circle" : "close-circle"}
+                          size={60}
+                          color="#fff"
+                          style={{
+                            textShadowColor: 'rgba(0, 0, 0, 0.8)',
+                            textShadowOffset: { width: 0, height: 2 },
+                            textShadowRadius: 4,
+                          }}
+                        />
+                      </Animated.View>
+                    )}
+                    
+                    {/* Rating icons */}
+                    <View style={styles.trendingGridTopIcons}>
+                      {/* Saved icon */}
+                      {isMovieSaved(item.id) && (
+                        <View style={styles.trendingStatusIconContainer}>
+                          <Ionicons name="bookmark" size={14} color="#fff" />
             </View>
           )}
+                      
+                      {/* Checkmark icon for watched movies - show if watched (even without rating) */}
+                      {isMovieWatched(item.id) && !getMovieRating(item.id) && !getMovieRecommendation(item.id) && (
+                        <View style={styles.trendingStatusIconContainer}>
+                          <Ionicons name="checkmark-circle" size={18} color="#fff" />
+                        </View>
+                      )}
+                      
+                      {/* Rating icon for watched movies - only show if different from recommendation */}
+                      {isMovieWatched(item.id) && getMovieRating(item.id) && 
+                       getMovieRating(item.id) !== getMovieRecommendation(item.id) && (
+                        <View style={styles.trendingStatusIconContainer}>
+                          <Ionicons 
+                            name={getRatingIcon(getMovieRating(item.id))} 
+                            size={14} 
+                            color="#fff" 
+                          />
+                        </View>
+                      )}
+                      
+                      {/* Recommendation icon for watched movies - show if exists */}
+                      {isMovieWatched(item.id) && getMovieRecommendation(item.id) && (
+                        <View style={styles.trendingStatusIconContainer}>
+                          <Ionicons 
+                            name={getRecommendationIcon(getMovieRecommendation(item.id))} 
+                            size={14} 
+                            color="#fff" 
+                          />
+                        </View>
+                      )}
+                    </View>
+                    
+                    <View style={styles.trendingGridInfo}>
+                      <Text style={styles.trendingGridTitle} numberOfLines={1} ellipsizeMode="tail">{item.title}</Text>
+                      {item.director && <Text style={styles.trendingGridDirector} numberOfLines={1}>{item.director}</Text>}
+                    </View>
+                  </TouchableOpacity>
+                )}
+        />
+      ) : activeTab === 1 ? (
+        <ScrollView 
+          style={styles.feedContent} 
+          contentContainerStyle={{ paddingHorizontal: 8, paddingTop: 24, paddingBottom: 24, flexGrow: 1 }}
+          showsVerticalScrollIndicator={true}
+          bounces={true}
+          alwaysBounceVertical={true}
+        >
         {activeTab === 1 && (
             <View style={{ marginBottom: 32 }}>
               {trendingLoading && <ActivityIndicator color="#4a90e2" style={{ marginVertical: 24 }} />}
@@ -1756,13 +2495,50 @@ const FeedScreen: React.FC<FeedScreenProps> = ({ onPressMovie, onTabPress, onFee
             <TouchableOpacity 
                     style={styles.trendingGridItem}
                     activeOpacity={0.8}
-                    onPress={() => {
-                      if (typeof onPressMovie === 'function') {
-                        onPressMovie(item);
-                      }
-                    }}
+                    onPress={(e) => handleDoubleTap(item, e)}
                   >
                     <Image source={{ uri: item.poster }} style={styles.trendingGridPoster} />
+                    
+                    {/* Trending ranking number badge - top left */}
+                    <View style={styles.trendingNumberBadge}>
+                      <Text style={styles.trendingNumberText}>#{index + 1}</Text>
+                    </View>
+                    
+                    {/* Instagram-style double-tap animation overlay */}
+                    {doubleTapAnimation && doubleTapAnimation.movieId === item.id.toString() && (
+                      <Animated.View
+                        style={[
+                          styles.doubleTapOverlay,
+                          {
+                            left: '50%',
+                            top: '50%',
+                            marginLeft: -30,
+                            marginTop: -30,
+                            opacity: doubleTapAnimValue,
+                            transform: [
+                              {
+                                scale: doubleTapAnimValue.interpolate({
+                                  inputRange: [0, 0.5, 1],
+                                  outputRange: [0, 1.2, 1],
+                                }),
+                              },
+                            ],
+                          },
+                        ]}
+                        pointerEvents="none"
+                      >
+                        <Ionicons
+                          name={doubleTapAnimation.isWatching ? "checkmark-circle" : "close-circle"}
+                          size={60}
+                          color="#fff"
+                          style={{
+                            textShadowColor: 'rgba(0, 0, 0, 0.8)',
+                            textShadowOffset: { width: 0, height: 2 },
+                            textShadowRadius: 4,
+                          }}
+                        />
+                      </Animated.View>
+                    )}
                     
                     {/* Rating icons */}
                     <View style={styles.trendingGridTopIcons}>
@@ -1770,6 +2546,13 @@ const FeedScreen: React.FC<FeedScreenProps> = ({ onPressMovie, onTabPress, onFee
                       {isMovieSaved(item.id) && (
                         <View style={styles.trendingStatusIconContainer}>
                           <Ionicons name="bookmark" size={14} color="#fff" />
+                        </View>
+                      )}
+                      
+                      {/* Checkmark icon for watched movies - show if watched (even without rating) */}
+                      {isMovieWatched(item.id) && !getMovieRating(item.id) && !getMovieRecommendation(item.id) && (
+                        <View style={styles.trendingStatusIconContainer}>
+                          <Ionicons name="checkmark-circle" size={18} color="#fff" />
                         </View>
                       )}
                       
@@ -1809,52 +2592,135 @@ const FeedScreen: React.FC<FeedScreenProps> = ({ onPressMovie, onTabPress, onFee
             )}
         </ScrollView>
       ) : null}
+
       {activeTab === 2 && (
         <ScrollView 
           style={styles.feedContent} 
-          contentContainerStyle={{ paddingHorizontal: 8, paddingTop: 24, paddingBottom: 24 }} 
+          contentContainerStyle={{ paddingHorizontal: 8, paddingTop: 24, paddingBottom: 24, flexGrow: 1 }}
           showsVerticalScrollIndicator={true}
-          scrollEnabled={true}
           bounces={true}
-                >
-          {/* Surprise Me Section */}
-          <View style={styles.surpriseMeContainer}>
-            <Text style={styles.surpriseMeTitle}>Surprise Me</Text>
-            <Text style={styles.surpriseMeSubtitle}>We'll be sure to recommend you a great film.</Text>
+          alwaysBounceVertical={true}
+        >
+          <View style={{ marginBottom: 32 }}>
+            {forYouLoading && (
+              <ActivityIndicator size="large" color="#fff" style={{ marginVertical: 24 }} />
+            )}
+            {forYouError && (
+              <Text style={{ color: '#FF6B6B', textAlign: 'center', marginVertical: 12 }}>{forYouError}</Text>
+            )}
+            {!forYouLoading && !forYouError && forYouMovies.length > 0 && (
+              <FlatList
+                data={forYouMovies}
+                keyExtractor={(item) => item.id}
+                numColumns={3}
+                key={'foryou-3col'}
+                showsVerticalScrollIndicator={false}
+                scrollEnabled={false}
+                contentContainerStyle={styles.trendingGridContainer}
+                renderItem={({ item, index }) => (
                         <TouchableOpacity 
-              style={styles.surpriseMeButton}
-              onPress={() => setShowRecommendationModal(true)}
+                    style={styles.trendingGridItem}
+                    activeOpacity={0.8}
+                    onPress={(e) => handleDoubleTap(item, e)}
             >
-              <Text style={styles.surpriseMeButtonText}>Get Recommendation</Text>
-                        </TouchableOpacity>
+                    <Image source={{ uri: item.poster }} style={styles.trendingGridPoster} />
+                    
+                    {/* Release date badge - top left */}
+                    {item.releaseDate && (() => {
+                      const releaseDate = new Date(item.releaseDate);
+                      const formattedDate = releaseDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+                      return (
+                        <View style={styles.trendingNumberBadge}>
+                          <Text style={styles.trendingNumberText}>{formattedDate}</Text>
                         </View>
-
-          {/* Browse by Genre */}
-          <GenreBlocks 
-            onGenrePress={(genre) => {
-              (navigation as any).navigate('GenrePage', { 
-                genre: { 
-                  id: genre.id, 
-                  name: genre.name, 
-                  color: genre.color 
-                } 
-              });
-            }}
-          />
-
-          {/* Browse by Streaming */}
-          <StreamingBlocks 
-            onStreamingPress={(streaming) => {
-              (navigation as any).navigate('StreamingPage', { 
-                streaming: { 
-                  id: streaming.id, 
-                  name: streaming.name, 
-                  color: streaming.color,
-                  providerId: streaming.providerId
-                } 
-              });
-            }}
-          />
+                      );
+                    })()}
+                    
+                    {/* Instagram-style double-tap animation overlay */}
+                    {doubleTapAnimation && doubleTapAnimation.movieId === item.id.toString() && (
+                      <Animated.View
+                        style={[
+                          styles.doubleTapOverlay,
+                          {
+                            left: '50%',
+                            top: '50%',
+                            marginLeft: -30,
+                            marginTop: -30,
+                            opacity: doubleTapAnimValue,
+                            transform: [
+                              {
+                                scale: doubleTapAnimValue.interpolate({
+                                  inputRange: [0, 0.5, 1],
+                                  outputRange: [0, 1.2, 1],
+                                }),
+                              },
+                            ],
+                          },
+                        ]}
+                        pointerEvents="none"
+                      >
+                        <Ionicons
+                          name={doubleTapAnimation.isWatching ? "checkmark-circle" : "close-circle"}
+                          size={60}
+                          color="#fff"
+                          style={{
+                            textShadowColor: 'rgba(0, 0, 0, 0.8)',
+                            textShadowOffset: { width: 0, height: 2 },
+                            textShadowRadius: 4,
+                          }}
+                        />
+                      </Animated.View>
+                    )}
+                    
+                    {/* Rating icons */}
+                    <View style={styles.trendingGridTopIcons}>
+                      {/* Saved icon */}
+                      {isMovieSaved(item.id) && (
+                        <View style={styles.trendingStatusIconContainer}>
+                          <Ionicons name="bookmark" size={14} color="#fff" />
+                        </View>
+                      )}
+                      
+                      {/* Checkmark icon for watched movies - show if watched (even without rating) */}
+                      {isMovieWatched(item.id) && !getMovieRating(item.id) && !getMovieRecommendation(item.id) && (
+                        <View style={styles.trendingStatusIconContainer}>
+                          <Ionicons name="checkmark-circle" size={18} color="#fff" />
+                        </View>
+                      )}
+                      
+                      {/* Rating icon for watched movies - only show if different from recommendation */}
+                      {isMovieWatched(item.id) && getMovieRating(item.id) && 
+                       getMovieRating(item.id) !== getMovieRecommendation(item.id) && (
+                        <View style={styles.trendingStatusIconContainer}>
+                          <Ionicons 
+                            name={getRatingIcon(getMovieRating(item.id))} 
+                            size={14} 
+                            color="#fff" 
+                          />
+                        </View>
+                      )}
+                      
+                      {/* Recommendation icon for watched movies - show if exists */}
+                      {isMovieWatched(item.id) && getMovieRecommendation(item.id) && (
+                        <View style={styles.trendingStatusIconContainer}>
+                          <Ionicons 
+                            name={getRecommendationIcon(getMovieRecommendation(item.id))} 
+                            size={14} 
+                            color="#fff" 
+                          />
+                        </View>
+                      )}
+                    </View>
+                    
+                    <View style={styles.trendingGridInfo}>
+                      <Text style={styles.trendingGridTitle} numberOfLines={1} ellipsizeMode="tail">{item.title}</Text>
+                      {item.director && <Text style={styles.trendingGridDirector} numberOfLines={1}>{item.director}</Text>}
+                    </View>
+                  </TouchableOpacity>
+                )}
+              />
+            )}
+          </View>
         </ScrollView>
       )}
 
@@ -2015,6 +2881,301 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     maxWidth: '32%',
   },
+  discoverGridItem: {
+    maxWidth: '24%',
+  },
+  // Social Feed Styles - Twitter-like, text-based, cinematic
+  // Reddit-style feed post
+  redditPost: {
+    flexDirection: 'row',
+    backgroundColor: '#1a1a1b',
+    marginBottom: 8,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: '#343536',
+    overflow: 'hidden',
+  },
+  redditVoteSidebar: {
+    width: 40,
+    backgroundColor: '#161617',
+    alignItems: 'center',
+    paddingVertical: 8,
+    paddingTop: 12,
+  },
+  redditVoteButton: {
+    padding: 4,
+  },
+  redditVoteCount: {
+    color: '#d7dadc',
+    fontSize: 12,
+    fontWeight: '700',
+    fontFamily: 'monospace',
+    marginVertical: 2,
+  },
+  redditPostContent: {
+    flex: 1,
+    padding: 12,
+  },
+  redditPostHeader: {
+    marginBottom: 8,
+  },
+  redditPostHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  redditAvatar: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    marginRight: 8,
+    backgroundColor: '#222',
+  },
+  redditUserInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  redditUsername: {
+    color: '#d7dadc',
+    fontSize: 12,
+    fontWeight: '500',
+    fontFamily: 'monospace',
+  },
+  redditTime: {
+    color: '#818384',
+    fontSize: 12,
+    fontFamily: 'monospace',
+  },
+  redditPostBody: {
+    marginBottom: 8,
+  },
+  redditPostTitle: {
+    color: '#d7dadc',
+    fontSize: 16,
+    fontWeight: '500',
+    fontFamily: 'monospace',
+    lineHeight: 22,
+    marginBottom: 8,
+  },
+  redditBold: {
+    fontWeight: '600',
+    color: '#fff',
+  },
+  redditPostMeta: {
+    color: '#818384',
+    fontSize: 12,
+    fontFamily: 'monospace',
+    marginBottom: 12,
+  },
+  redditMoviesContainer: {
+    marginTop: 8,
+  },
+  redditMoviesContent: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  redditMoviePoster: {
+    width: 80,
+    height: 120,
+    borderRadius: 4,
+    overflow: 'hidden',
+    backgroundColor: '#222',
+  },
+  redditSinglePoster: {
+    width: 120,
+    height: 180,
+    borderRadius: 4,
+    overflow: 'hidden',
+    backgroundColor: '#222',
+    marginTop: 8,
+    position: 'relative',
+  },
+  redditPosterImage: {
+    width: '100%',
+    height: '100%',
+  },
+  redditRatingBadge: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    borderRadius: 12,
+    width: 20,
+    height: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  redditReview: {
+    color: '#d7dadc',
+    fontSize: 14,
+    fontFamily: 'monospace',
+    lineHeight: 20,
+    marginTop: 12,
+  },
+  redditActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#343536',
+  },
+  redditActionButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    marginRight: 8,
+  },
+  redditActionText: {
+    color: '#818384',
+    fontSize: 12,
+    fontFamily: 'monospace',
+    marginLeft: 6,
+  },
+  feedPost: {
+    backgroundColor: '#000',
+    marginHorizontal: 0,
+    marginTop: 0,
+    paddingVertical: 16,
+    paddingHorizontal: 0,
+    borderBottomWidth: 1,
+    borderBottomColor: '#111',
+  },
+  feedPostHeader: {
+    marginBottom: 2,
+  },
+  feedPostUserInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  feedPostAvatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    marginRight: 12,
+    backgroundColor: '#222',
+  },
+  feedPostUserDetails: {
+    flex: 1,
+  },
+  feedPostUserNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+  },
+  feedPostUserName: {
+    color: '#fff',
+    fontSize: 15,
+    fontWeight: '600',
+    fontFamily: 'monospace',
+  },
+  feedPostUsername: {
+    color: '#666',
+    fontSize: 15,
+    fontFamily: 'monospace',
+  },
+  feedPostTime: {
+    color: '#444',
+    fontSize: 15,
+    fontFamily: 'monospace',
+  },
+  feedPostContent: {
+    marginTop: 0,
+    paddingLeft: 0, // Align with left edge of profile picture
+  },
+  feedPostActivityText: {
+    color: '#fff',
+    fontSize: 15,
+    fontFamily: 'monospace',
+    lineHeight: 22,
+    marginBottom: 8,
+  },
+  feedPostBold: {
+    fontWeight: '600',
+    color: '#fff',
+  },
+  feedPostMovieInfoText: {
+    marginBottom: 12,
+  },
+  feedPostMovieMeta: {
+    color: '#666',
+    fontSize: 13,
+    fontFamily: 'monospace',
+    lineHeight: 18,
+  },
+  feedPostMovieThumbnail: {
+    width: 80,
+    height: 120,
+    borderRadius: 6,
+    overflow: 'hidden',
+    marginBottom: 12,
+    backgroundColor: '#111',
+    borderWidth: 1,
+    borderColor: '#222',
+    position: 'relative',
+  },
+  feedPostThumbnailImage: {
+    width: '100%',
+    height: '100%',
+  },
+  feedPostThumbnailBadge: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    borderRadius: 12,
+    width: 24,
+    height: 24,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  feedPostMoviesContainer: {
+    marginTop: 8,
+  },
+  feedPostMoviesContent: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  feedPostMovieThumbnailStacked: {
+    width: 60,
+    height: 90,
+    borderRadius: 6,
+    overflow: 'hidden',
+    backgroundColor: '#111',
+    borderWidth: 1,
+    borderColor: '#222',
+  },
+  feedPostThumbnailImageStacked: {
+    width: '100%',
+    height: '100%',
+  },
+  feedPostReview: {
+    color: '#ccc',
+    fontSize: 15,
+    fontFamily: 'monospace',
+    lineHeight: 22,
+    marginTop: 8,
+    marginBottom: 12,
+  },
+  feedPostEngagement: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    maxWidth: 280,
+    marginTop: 4,
+  },
+  feedPostEngagementButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+  },
+  feedPostEngagementText: {
+    color: '#666',
+    fontSize: 13,
+    fontFamily: 'monospace',
+    marginLeft: 6,
+  },
   trendingGridPoster: {
     width: '100%',
     aspectRatio: 0.66, // slightly wider (was 2/3)
@@ -2023,6 +3184,20 @@ const styles = StyleSheet.create({
     marginBottom: 6,
     borderWidth: 1.5,
     borderColor: '#333',
+  },
+  doubleTapOverlay: {
+    position: 'absolute',
+    width: 60,
+    height: 60,
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 1000,
+  },
+  trendingIconContainer: {
+    position: 'absolute',
+    top: 8,
+    left: 8,
+    zIndex: 10,
   },
   trendingNumberBadge: {
     position: 'absolute',
@@ -2635,11 +3810,38 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     paddingHorizontal: 24,
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
+  },
+  // Spotify-style genre grid
+  genreSectionTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#fff',
+    marginBottom: 16,
+    paddingHorizontal: 8,
+    fontFamily: 'monospace',
+  },
+  spotifyGenreGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    paddingHorizontal: 8,
+    gap: 8,
+  },
+  spotifyGenreCard: {
+    width: '48%',
+    height: 100,
+    borderRadius: 8,
+    padding: 16,
+    justifyContent: 'flex-end',
+    overflow: 'hidden',
+  },
+  spotifyGenreName: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#fff',
+    fontFamily: 'monospace',
+    textShadowColor: 'rgba(0, 0, 0, 0.3)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 2,
   },
   surpriseMeButtonText: {
     fontSize: 14,

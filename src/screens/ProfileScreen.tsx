@@ -287,9 +287,12 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
   if (!selectedUser || viewingOwnProfile) {
     watchedMovies?.forEach(movie => {
       if (movie.genre) {
-        const genres = movie.genre.split(', ');
+        const genres = typeof movie.genre === 'string' 
+          ? movie.genre.split(', ')
+          : (Array.isArray(movie.genre) ? movie.genre.map((g: any) => typeof g === 'string' ? g : String(g)) : []);
         genres.forEach(genre => {
-          genreCounts[genre] = (genreCounts[genre] || 0) + 1;
+          const genreStr = typeof genre === 'string' ? genre : String(genre);
+          genreCounts[genreStr.trim()] = (genreCounts[genreStr.trim()] || 0) + 1;
         });
       }
     });
@@ -462,7 +465,11 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
         year: parseInt(movie.year) || 0,
         poster: movie.poster,
         rating: movie.rating === 'loved' ? 3 : movie.rating === 'liked' ? 2 : movie.rating === 'disliked' ? 1 : 0,
-        genre: movie.genre ? movie.genre.split(', ') : [],
+        genre: movie.genre 
+          ? (typeof movie.genre === 'string' 
+              ? movie.genre.split(', ')
+              : (Array.isArray(movie.genre) ? movie.genre.map((g: any) => typeof g === 'string' ? g : String(g)) : []))
+          : [],
         director: movie.director,
         runtime: movie.runtime || '',
       };
@@ -889,9 +896,12 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
     const genreCounts: { [key: string]: number } = {};
     watchedMovies.forEach(movie => {
       if (movie.genre) {
-        const genres = movie.genre.split(', ');
+        const genres = typeof movie.genre === 'string' 
+          ? movie.genre.split(', ')
+          : (Array.isArray(movie.genre) ? movie.genre.map((g: any) => typeof g === 'string' ? g : String(g)) : []);
         genres.forEach(genre => {
-          const genreName = genre.trim();
+          const genreStr = typeof genre === 'string' ? genre : String(genre);
+          const genreName = genreStr.trim();
           genreCounts[genreName] = (genreCounts[genreName] || 0) + 1;
         });
       }

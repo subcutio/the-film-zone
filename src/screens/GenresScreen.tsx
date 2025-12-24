@@ -17,9 +17,12 @@ const GenresScreen: React.FC<GenresScreenProps> = ({ navigation }) => {
   const genreCounts: { [key: string]: number } = {};
   watchedMovies.forEach(movie => {
     if (movie.genre) {
-      const genres = movie.genre.split(', ');
+      const genres = typeof movie.genre === 'string' 
+        ? movie.genre.split(', ')
+        : (Array.isArray(movie.genre) ? movie.genre.map((g: any) => typeof g === 'string' ? g : String(g)) : []);
       genres.forEach(genre => {
-        const trimmedGenre = genre.trim();
+        const genreStr = typeof genre === 'string' ? genre : String(genre);
+        const trimmedGenre = genreStr.trim();
         if (trimmedGenre) {
           genreCounts[trimmedGenre] = (genreCounts[trimmedGenre] || 0) + 1;
         }

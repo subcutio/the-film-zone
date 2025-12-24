@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -9,9 +9,11 @@ import {
   ActivityIndicator,
   Alert,
   Dimensions,
+  Animated,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ENV } from '../config/env';
+import * as Haptics from 'expo-haptics';
 
 interface Movie {
   id: number;
@@ -37,8 +39,31 @@ export default function WatchedMoviesScreen({ onComplete, onBack }: WatchedMovie
   const [selectedMovies, setSelectedMovies] = useState<Set<number>>(new Set());
   const [loading, setLoading] = useState(true);
 
+  // Double tap detection refs
+  const lastTapRef = useRef<{ time: number; movieId: number | null }>({ time: 0, movieId: null });
+  const tapTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  
+  // Animation state for double-tap feedback (Instagram-style)
+  const [doubleTapAnimation, setDoubleTapAnimation] = useState<{
+    visible: boolean;
+    x: number;
+    y: number;
+    movieId: number;
+    isWatching: boolean;
+  } | null>(null);
+  const doubleTapAnimValue = useRef(new Animated.Value(0)).current;
+
   useEffect(() => {
     fetchMovies();
+  }, []);
+
+  // Cleanup timeout on unmount
+  useEffect(() => {
+    return () => {
+      if (tapTimeoutRef.current) {
+        clearTimeout(tapTimeoutRef.current);
+      }
+    };
   }, []);
 
   const fetchMovies = async () => {
@@ -115,14 +140,75 @@ export default function WatchedMoviesScreen({ onComplete, onBack }: WatchedMovie
     }
   };
 
-  const toggleMovieSelection = (movieId: number) => {
+  // Trigger Instagram-style double-tap animation
+  const triggerDoubleTapAnimation = (x: number, y: number, movieId: number, isWatching: boolean) => {
+    // Center the animation on the poster (Instagram-style)
+    setDoubleTapAnimation({ visible: true, x: 50, y: 50, movieId, isWatching });
+    
+    // Reset animation value
+    doubleTapAnimValue.setValue(0);
+    
+    // Animate: scale up then fade out (Instagram-style)
+    Animated.sequence([
+      Animated.spring(doubleTapAnimValue, {
+        toValue: 1,
+        tension: 50,
+        friction: 7,
+        useNativeDriver: true,
+      }),
+      Animated.timing(doubleTapAnimValue, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: true,
+      }),
+    ]).start(() => {
+      setDoubleTapAnimation(null);
+    });
+  };
+
+  // Handle double-tap to toggle movie selection
+  const handleDoubleTap = (movie: Movie, event?: any) => {
+    const movieId = movie.id;
+    const now = Date.now();
+    const lastTap = lastTapRef.current;
+
+    // Clear any pending single tap timeout
+    if (tapTimeoutRef.current) {
+      clearTimeout(tapTimeoutRef.current);
+      tapTimeoutRef.current = null;
+    }
+
+    // Check if this is a double tap (same movie, within 300ms)
+    if (lastTap.movieId === movieId && (now - lastTap.time) < 300) {
+      // Double tap detected - toggle selection
     const newSelected = new Set(selectedMovies);
     if (newSelected.has(movieId)) {
       newSelected.delete(movieId);
+        // Haptic feedback for unselect
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        triggerDoubleTapAnimation(50, 50, movieId, false);
+      } else {
+        newSelected.add(movieId);
+        // Haptic feedback for select
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        triggerDoubleTapAnimation(50, 50, movieId, true);
+      }
+      setSelectedMovies(newSelected);
+      
+      // Reset the tap tracker
+      lastTapRef.current = { time: 0, movieId: null };
     } else {
-      newSelected.add(movieId);
+      // First tap - store time and movie ID, then wait for potential second tap
+      lastTapRef.current = { time: now, movieId: movieId };
+      
+      // Set timeout to handle single tap if no second tap comes
+      // For onboarding, we don't want single tap to do anything
+      tapTimeoutRef.current = setTimeout(() => {
+        // Single tap - do nothing, just reset
+        lastTapRef.current = { time: 0, movieId: null };
+        tapTimeoutRef.current = null;
+      }, 300);
     }
-    setSelectedMovies(newSelected);
   };
 
   const handleContinue = () => {
@@ -156,9 +242,45 @@ export default function WatchedMoviesScreen({ onComplete, onBack }: WatchedMovie
       <View style={styles.gridItem}>
         <TouchableOpacity 
           activeOpacity={0.7}
-          onPress={() => toggleMovieSelection(item.id)}
+          onPress={(e) => handleDoubleTap(item, e)}
         >
           <Image source={{ uri: posterUrl }} style={styles.gridPoster} />
+          
+          {/* Instagram-style double-tap animation overlay */}
+          {doubleTapAnimation && doubleTapAnimation.movieId === item.id && (
+            <Animated.View
+              style={[
+                styles.doubleTapOverlay,
+                {
+                  left: '50%',
+                  top: '50%',
+                  marginLeft: -30,
+                  marginTop: -30,
+                  opacity: doubleTapAnimValue,
+                  transform: [
+                    {
+                      scale: doubleTapAnimValue.interpolate({
+                        inputRange: [0, 0.5, 1],
+                        outputRange: [0, 1.2, 1],
+                      }),
+                    },
+                  ],
+                },
+              ]}
+              pointerEvents="none"
+            >
+              <Ionicons
+                name={doubleTapAnimation.isWatching ? "checkmark-circle" : "close-circle"}
+                size={60}
+                color="#fff"
+                style={{
+                  textShadowColor: 'rgba(0, 0, 0, 0.8)',
+                  textShadowOffset: { width: 0, height: 2 },
+                  textShadowRadius: 4,
+                }}
+              />
+            </Animated.View>
+          )}
           
           {/* Selection checkmark */}
           {isSelected && (
@@ -167,8 +289,6 @@ export default function WatchedMoviesScreen({ onComplete, onBack }: WatchedMovie
             </View>
           )}
         </TouchableOpacity>
-        
-
       </View>
     );
   };
@@ -190,7 +310,7 @@ export default function WatchedMoviesScreen({ onComplete, onBack }: WatchedMovie
           <Ionicons name="arrow-back" size={24} color="#fff" />
         </TouchableOpacity>
         <Text style={styles.title}>How many watched movies can you select?</Text>
-        <Text style={styles.subtitle}>This ranks your status on the app.</Text>
+        <Text style={styles.subtitle}>Double tap on the film to mark as watched.</Text>
       </View>
 
       {/* Movie Grid */}
@@ -308,6 +428,14 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 8,
     right: 8,
+  },
+  doubleTapOverlay: {
+    position: 'absolute',
+    width: 60,
+    height: 60,
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 10,
   },
   footer: {
     position: 'absolute',

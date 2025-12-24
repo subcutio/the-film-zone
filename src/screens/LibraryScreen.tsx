@@ -3,7 +3,8 @@ import { View, Text, StyleSheet, TouchableOpacity, Image, TextInput, FlatList, D
 import { Ionicons } from '@expo/vector-icons';
 import { Header } from '../components/Header';
 import { useLibrary } from '../context/LibraryContext';
-import { Movie as LibraryMovie } from '../context/LibraryContext';
+import { Movie as LibraryMovie, Review } from '../context/LibraryContext';
+import { Movie as TMDBMovie } from '../types';
 import { ENV } from '../config/env';
 import { formatRuntime, runtimeToMinutes } from '../utils/runtimeUtils';
 import { useUserProfile } from '../context/UserProfileContext';
@@ -83,13 +84,14 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
   const [showLevelBanner, setShowLevelBanner] = useState(true);
   const [bulkAddModalVisible, setBulkAddModalVisible] = useState(false);
   const [bulkSearchQuery, setBulkSearchQuery] = useState('');
-  const [bulkSearchResults, setBulkSearchResults] = useState<LibraryMovie[]>([]);
-  const [selectedMovies, setSelectedMovies] = useState<LibraryMovie[]>([]);
+  const [bulkSearchResults, setBulkSearchResults] = useState<TMDBMovie[]>([]);
+  const [selectedMovies, setSelectedMovies] = useState<TMDBMovie[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [shouldRestoreScroll, setShouldRestoreScroll] = useState(false);
 
   // Context hooks
   const { library, removeFromLibrary, addToLibrary, removeDuplicates, loading } = useLibrary();
+  
   const { userProfile } = useUserProfile();
   const { profilePictureUri } = useProfile();
   const { allUsers } = useUsers();
@@ -157,22 +159,24 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
 
   // Filter movies based on search
   const filtered = library.filter((movie) => {
-    const matchesSearch = movie.title.toLowerCase().includes(search.toLowerCase()) ||
+    const matchesSearch: boolean = Boolean(
+      movie.title.toLowerCase().includes(search.toLowerCase()) ||
                          (movie.director && movie.director.toLowerCase().includes(search.toLowerCase())) ||
-                         (movie.genre && movie.genre.toLowerCase().includes(search.toLowerCase()));
+      (movie.genre && typeof movie.genre === 'string' && movie.genre.toLowerCase().includes(search.toLowerCase()))
+    );
     
     // Apply tab filtering
-    let tabFiltered = false;
+    let tabFiltered: boolean = false;
     const isWatched = isMovieWatched(movie);
     switch (activeTab) {
       case 'All':
         tabFiltered = matchesSearch; // Show all movies (saved or watched)
         break;
       case 'Saved':
-        tabFiltered = matchesSearch && !Boolean(isWatched); // Show only saved movies (not watched)
+        tabFiltered = matchesSearch && !isWatched; // Show only saved movies (not watched)
         break;
       case 'Watched':
-        tabFiltered = Boolean(isWatched) && matchesSearch; // Show only watched movies
+        tabFiltered = isWatched && matchesSearch; // Show only watched movies
         break;
       case 'Reviews':
         tabFiltered = false; // Reviews are handled separately
@@ -239,6 +243,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
     return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   };
 
+
   const handleRemoveMovie = (movieId: string, movieTitle: string) => {
     Alert.alert(
       'Remove Movie',
@@ -254,18 +259,8 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
 
   const handleMoviePress = (movie: LibraryMovie) => {
     if (onPressMovie) {
-      // Convert LibraryContext Movie to types Movie format
-      const convertedMovie: Movie = {
-        id: movie.id,
-        title: movie.title,
-        year: movie.year || 0,
-        poster: movie.poster,
-        rating: 0, // Default rating since LibraryContext Movie doesn't have rating
-        genre: movie.genre ? movie.genre.split(', ') : [],
-        director: movie.director,
-        runtime: movie.runtime || '',
-      };
-      onPressMovie(convertedMovie);
+      // onPressMovie expects LibraryMovie, so pass it directly
+      onPressMovie(movie);
     }
   };
 
@@ -274,6 +269,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
       const movie: LibraryMovie = {
         id: review.movieId,
         title: review.movieTitle,
+        dateAdded: review.dateAdded || new Date().toISOString(),
         year: parseInt(review.movieYear || '0'),
         poster: review.moviePoster,
         rating: null,
@@ -306,15 +302,15 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
       );
       const data = await response.json();
       
-      const movies: LibraryMovie[] = data.results?.slice(0, 10).map((movie: any) => ({
+      const movies: TMDBMovie[] = data.results?.slice(0, 10).map((movie: any) => ({
         id: movie.id.toString(),
         title: movie.title,
+        year: movie.release_date ? new Date(movie.release_date).getFullYear() : 0,
         poster: `https://image.tmdb.org/t/p/w500${movie.poster_path}`,
-        backdrop: `https://image.tmdb.org/t/p/original${movie.backdrop_path}`,
-        overview: movie.overview,
-        releaseDate: movie.release_date,
-        rating: movie.vote_average,
-        genreIds: movie.genre_ids || [],
+        rating: movie.vote_average || 0,
+        genre: (movie.genre_ids || []).map((id: number) => GENRE_MAP[id] || '').filter(Boolean),
+        director: '',
+        runtime: '',
       })) || [];
       
       setBulkSearchResults(movies);
@@ -326,7 +322,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
     }
   };
 
-  const handleMovieSelect = (movie: Movie) => {
+  const handleMovieSelect = (movie: TMDBMovie) => {
     const isSelected = selectedMovies.some(m => m.id === movie.id);
     if (isSelected) {
       setSelectedMovies(selectedMovies.filter(m => m.id !== movie.id));
@@ -344,7 +340,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
         year: movie.year,
         director: movie.director || '',
         poster: movie.poster,
-        genre: movie.genre?.join(', ') || '',
+        genre: Array.isArray(movie.genre) ? movie.genre.join(', ') : (movie.genre || ''),
         runtime: movie.runtime || '',
         dateAdded: new Date().toISOString(),
         savedList: 'Bulk Added',
@@ -976,9 +972,14 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
     const genreCounts: { [key: string]: number } = {};
     watchedMovies.forEach(movie => {
       if (movie.genre) {
-        const genres = movie.genre.split(', ');
+        // Handle both string and array formats
+        const genres = Array.isArray(movie.genre) 
+          ? movie.genre.map((g: any) => typeof g === 'string' ? g : String(g))
+          : (typeof movie.genre === 'string' ? movie.genre.split(', ') : []);
         genres.forEach(genre => {
-          const genreName = getGenreName(genre.trim());
+          // Ensure genre is a string before calling trim
+          const genreStr = typeof genre === 'string' ? genre : String(genre);
+          const genreName = getGenreName(genreStr.trim());
           genreCounts[genreName] = (genreCounts[genreName] || 0) + 1;
         });
       }
